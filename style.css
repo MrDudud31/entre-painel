@@ -1981,3 +1981,8 @@ html { background-color: #1F7A57; }
 #login .lg-terms { font-size: 13px; opacity: .85; }
 #login .lg-terms a { color: inherit; text-decoration: underline; }
 #newPassForm h2 { margin-top: 0; }
+/* 01/12: "R$" na mesma linha do valor; e na demo sobra lugar para a frase de baixo não ficar atrás do botão */
+#onboard .wz-mi .money-in { align-items: baseline; padding-left: 10px; }
+#onboard .wz-mi .money-in span { font-weight: 700; color: #0F4A33; }
+#onboard[data-step="demo"] .dm-phone { height: clamp(300px, calc(100dvh - 380px), 520px); }
+#onboard[data-step="demo"] .wz-pane { padding-bottom: 96px; }

@@ -541,12 +541,18 @@
     }
     $('#bizName').textContent = S.biz.name;
     $('#bizKind').textContent = KINDS[S.biz.kind]?.label || 'Meu negócio';
-    const on = S.biz.assistant_enabled;
     const pill = $('#botPill');
-    pill.className = 'pill ' + (on ? 'on' : 'off');
-    pill.innerHTML = `<i></i><span class="pl-long">Secretária </span>${on ? 'ligada' : 'desligada'}`;
+    pill.className = 'pill ' + (botOn() ? 'on' : 'off');
+    pill.innerHTML = `<i></i><span class="pl-long">Secretária${S.biz.wa_phone_number_id ? ' ' : ': '}</span>${botWord()}`;
   }
+  // A secretária só responde de verdade com o WhatsApp do negócio conectado.
+  const botOn = () => !!S.biz.wa_phone_number_id && !!S.biz.assistant_enabled;
+  const botWord = () => !S.biz.wa_phone_number_id ? 'falta conectar' : S.biz.assistant_enabled ? 'ligada' : 'desligada';
   $('#botPill').onclick = () => {
+    if (!S.biz.wa_phone_number_id) {
+      return sheet('Falta conectar o WhatsApp', '<p>A secretária começa a responder quando o <b>WhatsApp do negócio</b> estiver conectado ao Entre. A equipe Entre faz essa parte com você.</p><p>Enquanto isso, o link de agendamento e a agenda já funcionam.</p>',
+        { submitText: 'Ver o WhatsApp do negócio', onSubmit: () => { go('ajustes', { open: 'whatsapp' }); } });
+    }
     const on = S.biz.assistant_enabled;
     sheet(on ? 'Desligar a secretária?' : 'Ligar a secretária?', on
       ? '<p>Com ela desligada, as mensagens continuam chegando e ficam salvas em Conversas, mas <b>ninguém responde automaticamente</b>. Você responde pelo painel ou pelo celular.</p>'
@@ -1110,7 +1116,7 @@
             <input class="wiz-input" id="wName" maxlength="80" autocomplete="organization" aria-label="Nome do negócio" placeholder="Ex.: ${({ barbearia: 'Barbearia do Zé', salao: 'Salão da Rê', manicure: 'Studio Bela Unha', clinica: 'Clínica Bem Viver', dentista: 'Sorriso Odontologia', pet: 'Pet Amigo', academia: 'Studio Movimento', spa: 'Spa Serenidade', tatuagem: 'Tinta Preta Tattoo', terapia: 'Espaço Escuta', estetica: 'Olhar Studio' })[W.kind] || 'Espaço Silva'}" value="${esc(W.name)}">
             <label class="wz-lab" for="wOwner">E como posso te chamar?</label>
             <input class="wiz-input" id="wOwner" maxlength="60" autocomplete="given-name" placeholder="Seu nome" value="${esc(W.owner)}">
-            <p class="wz-sub">A secretária se apresenta com o nome do negócio. O seu nome aparece no "Boa noite, …" do app.</p>`;
+            <p class="wz-sub">A secretária se apresenta com o nome do negócio. O seu nome aparece na saudação do Início, como "Bom dia, …".</p>`;
         case 'voce': return `<h2>E como posso te chamar?</h2>
             <input class="wiz-input" id="wOwner" maxlength="60" autocomplete="given-name" aria-label="Seu nome" placeholder="Seu nome" value="${esc(W.owner)}">
             <p class="wz-sub">Vai na saudação do app, tipo "Bom dia, ${esc(firstName(W.owner) || 'Ana')}."</p>`;
@@ -1203,13 +1209,14 @@
             </div>`;
         }
         case 'demo': {
+          const hasPrice = wizServices(W).list.some((it) => it.price != null || W.menu?.fromPhoto);
           return `<div class="dm-head"><span class="dm-kicker">Seu app está pronto</span><h2>Veja a sua secretária atendendo</h2></div>
             <div class="dm-phone" id="dmPhone"><div class="dm-screen">
               <div class="dm-bar"><span class="dm-av" id="wpLogo">${url.logo ? '' : esc(initials(W.name))}</span><span><b>${esc(W.name)}</b><small id="dmStatus">online</small></span></div>
               <div class="dm-body" id="dmBody"></div>
               <div class="dm-input"><span>Mensagem</span><i></i></div></div>
               <div class="dm-notif" id="dmNotif" hidden><span class="dm-ni">${LOGO()}</span><span><b>Pedido novo · Entre</b><small id="dmNotifTxt"></small></span></div></div>
-            <p class="dm-cap" id="dmCap" hidden>Ela usou os <b>seus preços</b> e os <b>seus horários</b>. Você só confirma.</p>`;
+            <p class="dm-cap" id="dmCap" hidden>${hasPrice ? 'Ela usou os <b>seus preços</b> e os <b>seus horários</b>. Você só confirma.' : 'Ela usou os <b>seus horários</b>. Ponha os seus preços em Ajustes e ela passa a usar também.'}</p>`;
         }
         case 'pronto': {
           const sv = wizServices(W);
@@ -2249,9 +2256,9 @@
       html += parts.length ? parts.join('') : '<p class="muted card">Nada para avisar agora. Quando alguém tiver horário amanhã, fizer aniversário ou uma vaga abrir, aparece aqui.</p>';
       html += '</div>';
     } else {
-      const on = S.biz.assistant_enabled;
+      const on = botOn();
       html += hero({ title: `${hello}${who ? ', ' + who : ''}`, sub: esc(dateLong), art: ART.home, cover: S.biz.cover_url,
-        top: `<div class="hero-top"><span class="hero-av">${bizAvatar()}</span><button type="button" class="hero-chip ${on ? 'on' : 'off'}" data-bot><i></i>Secretária ${on ? 'ligada' : 'desligada'}</button></div>` });
+        top: `<div class="hero-top"><span class="hero-av">${bizAvatar()}</span><button type="button" class="hero-chip ${on ? 'on' : 'off'}" data-bot><i></i>Secretária${S.biz.wa_phone_number_id ? ' ' : ': '}${botWord()}</button></div>` });
       html += '<div class="paper">';
       // Um aviso só no topo: o que falta para a secretária funcionar (ou, depois, o "termine de configurar").
       const fin = finishList();
@@ -2274,7 +2281,7 @@
           <button type="button" class="btn ghost" id="fimLater">Esconder</button></div>
         </section>`;
       }
-      if (!on) html += `<div class="banner warn">A secretária está <b>desligada</b>: ninguém está respondendo automaticamente. Toque em "Secretária desligada", lá em cima, para ligar.</div>`;
+      if (!on && S.biz.wa_phone_number_id) html += `<div class="banner warn">A secretária está <b>desligada</b>: ninguém está respondendo automaticamente. Toque em "Secretária desligada", lá em cima, para ligar.</div>`;
 
       // Uma coisa de cada vez: pedidos e conversas que precisam da pessoa, um cartão por vez.
       // "Depois" esconde só até sair do app (fica guardado na memória desta tela, não no banco).
@@ -3247,8 +3254,8 @@
         ${hero({ title: 'Ajustes', art: ART.shop, bottom: `<div class="hero-biz"><span class="hero-av big">${bizAvatar()}</span><span><b>${esc(b.name)}</b><small>${esc(KINDS[b.kind]?.label || 'Meu negócio')}</small></span></div>` })}
         <div class="paper">
         <div class="bot-card"><span class="bot-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 012 2v9a2 2 0 01-2 2H10l-5 4v-4H4a2 2 0 01-2-2V6a2 2 0 012-2z"/><circle cx="8" cy="10.5" r="1.3"/><circle cx="12" cy="10.5" r="1.3"/><circle cx="16" cy="10.5" r="1.3"/></svg></span>
-          <span class="grow"><b>Secretária</b><small>${b.assistant_enabled ? 'Respondendo no WhatsApp' : 'Desligada: ninguém responde sozinho'}</small></span>
-          <button type="button" class="ios-switch${b.assistant_enabled ? ' on' : ''}" data-bot aria-pressed="${b.assistant_enabled ? 'true' : 'false'}" aria-label="${b.assistant_enabled ? 'Desligar' : 'Ligar'} a secretária"><i></i></button></div>
+          <span class="grow"><b>Secretária</b><small>${!b.wa_phone_number_id ? 'Começa quando o WhatsApp do negócio for conectado' : b.assistant_enabled ? 'Respondendo no WhatsApp' : 'Desligada: ninguém responde sozinho'}</small></span>
+          <button type="button" class="ios-switch${botOn() ? ' on' : ''}" data-bot aria-pressed="${botOn() ? 'true' : 'false'}" aria-label="${b.assistant_enabled ? 'Desligar' : 'Ligar'} a secretária"><i></i></button></div>
         ${usageHtml}
         ${S.bizList.length > 1 ? `<label class="card">Negócio<select id="bizSel">${S.bizList.map((x) => `<option value="${x.id}" ${x.id === b.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
         ${menuHtml}
