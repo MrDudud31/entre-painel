@@ -1986,3 +1986,47 @@ html { background-color: #1F7A57; }
 #onboard .wz-mi .money-in span { font-weight: 700; color: #0F4A33; }
 #onboard[data-step="demo"] .dm-phone { height: clamp(300px, calc(100dvh - 380px), 520px); }
 #onboard[data-step="demo"] .wz-pane { padding-bottom: 96px; }
+
+/* ============ COBRANÇA DA ASSINATURA (06/12/2026, desenho aprovado: claude.ai/artifact/9ReBxqw165tjLZBspdVZNM) ============ */
+html .card.bill-card { margin: -4px 0 14px; padding: 14px 16px 16px; border-radius: 20px; background: var(--card, #fff); border: 2px solid var(--line, #DCE3DD); }
+.bill-card .use-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.bill-card .use-top b { font-size: 16px; font-weight: 800; }
+.bill-card .use-top small { font-size: 14px; color: var(--muted, #5B6B64); font-variant-numeric: tabular-nums; }
+.bill-card .use-bar { height: 10px; border-radius: 99px; background: rgba(31,122,87,.14); margin-top: 8px; overflow: hidden; }
+.bill-card .use-bar i { display: block; height: 100%; border-radius: 99px; background: #34C77B; }
+.bill-card h3 { margin: 0 0 4px; font-size: 18px; font-weight: 800; line-height: 1.25; }
+.bill-card p { margin: 8px 0 0; font-size: 15px; line-height: 1.45; color: var(--muted, #5B6B64); }
+.bill-card .btn.block { margin-top: 12px; }
+.bill-tag { display: inline-block; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 99px; background: #F29B45; color: #2A1806; margin-bottom: 8px; }
+html .card.bill-card.dark { background: #17302A; border-color: #17302A; color: #fff; }
+.bill-card.dark p { color: rgba(255,255,255,.8); }
+.bill-card.dark .bill-tag { background: #FFD9D6; color: #8A1C1F; }
+.bill-card .btn.bill-go { background: #34C77B; color: #0E2A1C; box-shadow: 0 4px 0 #1F9A5B; border: 0; font-weight: 800; }
+html .card.bill-card.warm { background: #FFF6EC; border-color: #F7C99B; }
+.bill-card.warm p { color: #6B4A2B; }
+.bill-card .btn.bill-warm { background: #F29B45; color: #2A1806; box-shadow: 0 4px 0 #C9772A; border: 0; font-weight: 800; }
+.bill-link-dark { display: block; width: 100%; margin-top: 10px; background: none; border: 0; color: rgba(255,255,255,.85); font: inherit; font-size: 14px; font-weight: 700; padding: 10px; min-height: 44px; text-decoration: underline; }
+.bill-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
+.bill-links button { background: none; border: 0; padding: 10px 0; min-height: 44px; font: inherit; font-size: 15px; font-weight: 700; color: #1F7A57; cursor: pointer; }
+.bill-links button.quiet { color: var(--muted, #5B6B64); }
+:root[data-mode="dark"] .card.bill-card.warm { background: #3A2A18; border-color: #6B4A2B; }
+:root[data-mode="dark"] .bill-card.warm p { color: #F3D9BC; }
+:root[data-mode="dark"] .bill-links button { color: #6FDDA4; }
+/* Janela de escolher o plano */
+.plan-list { display: grid; gap: 10px; margin: 12px 0 14px; }
+.plan-opt { position: relative; display: block; cursor: pointer; margin: 0; }
+.plan-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.plan-opt .po-in { display: grid; gap: 2px; padding: 14px 48px 14px 16px; border-radius: 18px; border: 2px solid var(--line, #DCE3DD); background: var(--card, #fff); transition: border-color .15s, box-shadow .15s; }
+.plan-opt .po-in::after { content: ''; position: absolute; right: 16px; top: 16px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line, #DCE3DD); box-sizing: border-box; }
+.plan-opt input:checked + .po-in { border-color: #1F7A57; box-shadow: 0 0 0 3px rgba(31,122,87,.18); }
+.plan-opt input:checked + .po-in::after { border: 7px solid #1F7A57; }
+.plan-opt input:focus-visible + .po-in { outline: 3px solid #F29B45; outline-offset: 2px; }
+.plan-opt .po-top { display: flex; align-items: center; gap: 8px; }
+.plan-opt .po-top b { font-size: 17px; font-weight: 800; }
+.plan-opt .po-top em { font-style: normal; font-size: 11px; font-weight: 800; background: #DDF5E8; color: #145A3F; padding: 3px 8px; border-radius: 99px; }
+.plan-opt .po-price { font-size: 24px; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; }
+.plan-opt .po-price small { font-size: 14px; font-weight: 600; color: var(--muted, #5B6B64); }
+.plan-opt small { font-size: 14px; color: var(--muted, #5B6B64); }
+html .card.bill-card.dark h3 { color: #fff; }
+html .card.bill-card.warm h3 { color: #2A1806; }
+:root[data-mode="dark"] .card.bill-card.warm h3 { color: #FFE9D2; }

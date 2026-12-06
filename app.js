@@ -512,6 +512,7 @@
     show('main');
     renderTop();
     go(S.tab);
+    billReturn();
   }
 
   async function loadBizData() {
@@ -546,9 +547,172 @@
     pill.innerHTML = `<i></i><span class="pl-long">Secretária${S.biz.wa_phone_number_id ? ' ' : ': '}</span>${botWord()}`;
   }
   // A secretária só responde de verdade com o WhatsApp do negócio conectado.
-  const botOn = () => !!S.biz.wa_phone_number_id && !!S.biz.assistant_enabled;
-  const botWord = () => !S.biz.wa_phone_number_id ? 'falta conectar' : S.biz.assistant_enabled ? 'ligada' : 'desligada';
+  const botOn = () => !!S.biz.wa_phone_number_id && !!S.biz.assistant_enabled && billState().ok;
+  const botWord = () => !S.biz.wa_phone_number_id ? 'falta conectar' : !billState().ok ? 'parada' : S.biz.assistant_enabled ? 'ligada' : 'desligada';
+
+  // ---- Cobrança da assinatura (06/12/2026, desenho aprovado: claude.ai/artifact/9ReBxqw165tjLZBspdVZNM).
+  // Cartão automático pelo Mercado Pago (função "cobranca"), 7 dias grátis sem cartão, 3 dias de folga se a cobrança não passar.
+  // billState segue as MESMAS regras de supabase/functions/whatsapp/cobranca.js (billingState). Mudou lá, mude aqui.
+  // Negócio sem billing_status (demonstração, dados de mentira) = liberado, e nada disso aparece.
+  const PLAN_INFO = {
+    start: { name: 'Start', cents: 6900, sub: '150 conversas · umas 5 pessoas por dia' },
+    pro: { name: 'Pro', cents: 9900, sub: '600 conversas · umas 20 pessoas por dia' },
+    max: { name: 'Max', cents: 14900, sub: 'Até 2.000 conversas + WhatsApp direto com o Eduardo' },
+  };
+  function billState(b = S.biz, now = new Date()) {
+    const st = b?.billing_status, n = now.getTime(), t = (x) => (x ? new Date(x).getTime() : NaN);
+    if (!st || st === 'free') return { ok: true, stage: 'free' };
+    if (st === 'active') return { ok: true, stage: 'active' };
+    if (st === 'trial') {
+      const e = t(b.trial_ends_at);
+      return e > n ? { ok: true, stage: 'trial', until: b.trial_ends_at, daysLeft: Math.ceil((e - n) / 864e5) } : { ok: false, stage: 'trial_over' };
+    }
+    if (st === 'past_due') return t(b.grace_until) > n ? { ok: true, stage: 'grace', until: b.grace_until } : { ok: false, stage: 'unpaid' };
+    if (st === 'cancelled') return t(b.paid_until) > n ? { ok: true, stage: 'cancelling', until: b.paid_until } : { ok: false, stage: 'cancelled' };
+    return { ok: false, stage: 'blocked' };
+  }
+  const billDm = (iso) => { const p = localParts(new Date(iso), tz()).date; return `${p.slice(8, 10)}/${p.slice(5, 7)}`; };
+  // "hoje", "amanhã" ou "na sexta, 11/12" (sem o "na"/"no" quando vem depois de "até": "até sexta, 11/12")
+  const billDay = (iso, prep = true) => {
+    const d = localParts(new Date(iso), tz()), t0 = today();
+    if (d.date === t0) return 'hoje';
+    if (d.date === addDays(t0, 1)) return 'amanhã';
+    const w = WD[d.weekday].toLowerCase();
+    return `${prep ? (/^(sábado|domingo)$/.test(w) ? 'no ' : 'na ') : ''}${w}, ${billDm(iso)}`;
+  };
+  async function billCall(acao, extra = {}) {
+    const { data, error } = await sb.functions.invoke('cobranca', { body: { acao, negocio: S.biz.id, ...extra } });
+    if (error) {
+      let msg = '';
+      try { msg = (await error.context?.json())?.erro || ''; } catch { /* resposta sem JSON */ }
+      throw new Error(msg || 'Não consegui falar com o Mercado Pago. Tente de novo.');
+    }
+    if (data?.erro) throw new Error(data.erro);
+    return data;
+  }
+  /** Cartão do plano. where = 'ajustes' (sempre que houver cobrança) ou 'inicio' (só quando pede atenção). */
+  function billCardHtml(where) {
+    const b = S.biz, s = billState(b), P = PLAN_INFO[b.plan] || PLAN_INFO.pro;
+    const dark = (tag, title, text, btn, btnAttr, extra = '') => `<section class="card bill-card dark">${tag ? `<span class="bill-tag">${esc(tag)}</span>` : ''}
+      <h3>${esc(title)}</h3><p>${text}</p>${btn ? `<button type="button" class="btn bill-go block" ${btnAttr}>${esc(btn)}</button>` : ''}${extra}</section>`;
+    switch (s.stage) {
+      case 'free': return '';
+      case 'trial': {
+        if (where === 'inicio') {
+          if (s.daysLeft > 2) return '';
+          const day = billDay(s.until);
+          return `<section class="card bill-card warm"><span class="bill-tag">Teste grátis</span>
+            <h3>Seu teste acaba ${day === 'hoje' || day === 'amanhã' ? esc(day) : `em ${s.daysLeft} dias`}</h3>
+            <p>${day === 'hoje' ? 'Hoje' : esc(day.charAt(0).toUpperCase() + day.slice(1))}, a secretária para se não tiver plano. Leva 1 minuto.</p>
+            <button type="button" class="btn bill-warm block" data-bill="plano">Escolher plano</button></section>`;
+        }
+        const pct = Math.min(96, Math.max(4, Math.round(((7 - s.daysLeft) / 7) * 100)));
+        return `<section class="card bill-card"><div class="use-top"><b>Teste grátis</b><small>${s.daysLeft === 1 ? 'falta 1 dia' : `faltam ${s.daysLeft} dias`}</small></div>
+          <div class="use-bar"><i style="width:${pct}%"></i></div>
+          <p>Até ${esc(billDm(s.until))} a secretária funciona sem você pagar nada. Para continuar depois, escolha um plano.</p>
+          <button type="button" class="btn primary block" data-bill="plano">Escolher plano</button></section>`;
+      }
+      case 'active':
+        if (where === 'inicio') return '';
+        return `<section class="card bill-card"><div class="use-top"><b>Plano ${esc(P.name)}</b><small>${esc(money(P.cents))}/mês</small></div>
+          <p>${b.next_charge_at ? `Próxima cobrança: ${esc(billDm(b.next_charge_at))}, no cartão, pelo Mercado Pago.` : 'Cobrança automática no cartão, pelo Mercado Pago.'}</p>
+          <div class="bill-links"><button type="button" data-bill="plano">Trocar de plano</button><button type="button" data-bill="cartao">Trocar o cartão</button><button type="button" class="quiet" data-bill="cancelar">Cancelar assinatura</button></div></section>`;
+      case 'grace':
+        return dark('Cobrança não passou', 'O cartão foi recusado',
+          `O Mercado Pago vai tentar de novo. Se não passar até ${esc(billDay(s.until, false))}, a secretária para de responder. Sua agenda e seus clientes continuam aqui.`,
+          'Trocar o cartão', 'data-bill="cartao"');
+      case 'cancelling':
+        if (where === 'inicio') return '';
+        return `<section class="card bill-card"><div class="use-top"><b>Assinatura cancelada</b><small>até ${esc(billDm(s.until))}</small></div>
+          <p>A secretária funciona até ${esc(billDm(s.until))}. Depois ela para, e seus dados ficam guardados por 30 dias.</p>
+          <button type="button" class="btn primary block" data-bill="plano">Assinar de novo</button></section>`;
+      case 'trial_over':
+        return dark('', 'Seu teste grátis acabou',
+          'A secretária parou de responder. As mensagens novas chegam em Conversas para você responder. Escolhendo um plano, ela volta na hora.',
+          'Escolher plano', 'data-bill="plano"');
+      case 'unpaid':
+        return dark('', 'A secretária parou de responder',
+          `O pagamento do plano ${esc(P.name)} não passou. As mensagens novas chegam em Conversas para você responder. Pagando, ela volta na hora.`,
+          'Pagar e ligar a secretária', `data-bill="${b.mp_preapproval_id ? 'cartao' : 'plano'}"`,
+          b.mp_preapproval_id ? '<button type="button" class="bill-link-dark" data-bill="plano">Assinar com outro cartão</button>' : '');
+      case 'cancelled':
+        return dark('', 'A secretária parou de responder',
+          'A assinatura foi cancelada. As mensagens novas chegam em Conversas para você responder. Assinando de novo, ela volta na hora.',
+          'Assinar de novo', 'data-bill="plano"');
+      default:
+        return dark('', 'A secretária está parada', 'Fale com a equipe Entre pelo entre.atendimento@outlook.com.', '', '');
+    }
+  }
+  function planSheet() {
+    const b = S.biz, hasCard = b.billing_status === 'active' && !!b.mp_preapproval_id;
+    const cur = PLAN_INFO[b.plan] ? b.plan : 'pro';
+    const s = billState(b);
+    const email = b.mp_payer_email || S.session?.user?.email || '';
+    const cards = Object.entries(PLAN_INFO).map(([k, p]) => `<label class="plan-opt"><input type="radio" name="plano" value="${k}" ${k === cur ? 'checked' : ''}>
+      <span class="po-in"><span class="po-top"><b>${esc(p.name)}</b>${k === 'pro' ? '<em>mais escolhido</em>' : ''}</span>
+      <span class="po-price">${esc(money(p.cents))} <small>/mês</small></span><small>${esc(p.sub)}</small></span></label>`).join('');
+    const form = sheet(hasCard ? 'Trocar de plano' : 'Escolha seu plano', `<p class="muted">Muda o número de conversas por mês. O resto é igual.</p>
+      <div class="plan-list" role="radiogroup" aria-label="Planos">${cards}</div>
+      ${hasCard ? '<p class="muted small">O valor novo vale a partir da próxima cobrança, no mesmo cartão.</p>'
+        : `<label>E-mail da sua conta Mercado Pago<input name="email" type="email" inputmode="email" autocomplete="email" maxlength="200" required value="${esc(email)}"></label>
+      <p class="muted small">Você vai para o Mercado Pago pôr o cartão. A cobrança é automática todo mês e dá para cancelar quando quiser.${s.stage === 'trial' ? ` A primeira cobrança é só em ${esc(billDm(s.until))}, quando o teste grátis acaba.` : ''}</p>`}`,
+    { submitText: 'Continuar', onSubmit: async (fd) => {
+      const plano = String(fd.get('plano') || '');
+      if (hasCard && plano === b.plan) return false;
+      const r = await billCall('assinar', { plano, email: String(fd.get('email') || '').trim() });
+      if (r?.url) { toast('Abrindo o Mercado Pago…'); location.href = r.url; return false; }
+      await reloadBiz();
+      toast(`Plano ${PLAN_INFO[plano].name} a partir da próxima cobrança ✅`, 'ok');
+      go(S.tab, { quiet: true });
+    } });
+    const btn = $('[type=submit]', form);
+    const upd = () => {
+      const k = $('input[name=plano]:checked', form)?.value || cur;
+      btn.textContent = hasCard ? (k === b.plan ? 'Esse já é o seu plano' : `Mudar para o ${PLAN_INFO[k].name}`) : `Pagar ${money(PLAN_INFO[k].cents)} por mês no cartão`;
+    };
+    $$('input[name=plano]', form).forEach((r) => { r.onchange = () => { upd(); tick(); }; });
+    upd();
+  }
+  function cancelSheet() {
+    const b = S.biz, until = b.next_charge_at || b.paid_until;
+    sheet('Cancelar assinatura?', `<p>Você não paga mais nada. A secretária continua respondendo${until ? ` até <b>${esc(billDm(until))}</b>` : ' até o fim do período já pago'} e depois para.</p>
+      <p>Sua agenda, seus clientes e as conversas ficam guardados por 30 dias. Dá para assinar de novo quando quiser.</p>`,
+    { submitText: 'Cancelar assinatura', onSubmit: async () => {
+      await billCall('cancelar');
+      await reloadBiz();
+      toast('Assinatura cancelada.', 'warn');
+      go(S.tab, { quiet: true });
+    } });
+  }
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest?.('[data-bill]');
+    if (!el || !S.biz) return;
+    const what = el.dataset.bill;
+    if (what === 'plano') return planSheet();
+    if (what === 'cancelar') return cancelSheet();
+    if (what === 'cartao') busy(el, async () => { const r = await billCall('cartao'); toast('Abrindo o Mercado Pago…'); location.href = r.url; });
+  });
+  /** Voltou do Mercado Pago (?assinatura=voltou) ou tem assinatura esperando: pergunta como ficou. */
+  async function billReturn() {
+    const back = new URLSearchParams(location.search).get('assinatura') === 'voltou';
+    if (back) history.replaceState(null, '', location.pathname);
+    if (!back && !(S.biz?.mp_pending_id && !billReturn.done)) return;
+    billReturn.done = true;
+    if (back) toast('Conferindo o pagamento…');
+    try {
+      await billCall('conferir');
+      const was = S.biz.billing_status;
+      await reloadBiz();
+      if (back) {
+        if (S.biz.billing_status === 'active') { toast(`Plano ${(PLAN_INFO[S.biz.plan] || PLAN_INFO.pro).name} ativo ✅`, 'ok'); }
+        else toast('O Mercado Pago ainda não confirmou. Pode levar alguns minutos.', 'warn');
+        go('ajustes');
+      } else if (was !== S.biz.billing_status && (S.tab === 'inicio' || S.tab === 'ajustes')) go(S.tab, { quiet: true });
+    } catch (err) { if (back) toast(friendly(err), 'bad'); else console.warn('conferir cobrança', err); }
+  }
+
   $('#botPill').onclick = () => {
+    if (!billState().ok) return go('ajustes');
     if (!S.biz.wa_phone_number_id) {
       return sheet('Falta conectar o WhatsApp', '<p>A secretária começa a responder quando o <b>WhatsApp do negócio</b> estiver conectado ao Entre. A equipe Entre faz essa parte com você.</p><p>Enquanto isso, o link de agendamento e a agenda já funcionam.</p>',
         { submitText: 'Ver o WhatsApp do negócio', onSubmit: () => { go('ajustes', { open: 'whatsapp' }); } });
@@ -2260,6 +2424,8 @@
       html += hero({ title: `${hello}${who ? ', ' + who : ''}`, sub: esc(dateLong), art: ART.home, cover: S.biz.cover_url,
         top: `<div class="hero-top"><span class="hero-av">${bizAvatar()}</span><button type="button" class="hero-chip ${on ? 'on' : 'off'}" data-bot><i></i>Secretária${S.biz.wa_phone_number_id ? ' ' : ': '}${botWord()}</button></div>` });
       html += '<div class="paper">';
+      // Cobrança (06/12): fim do teste chegando, cartão recusado ou secretária parada. Vem antes de tudo.
+      html += billCardHtml('inicio');
       // Um aviso só no topo: o que falta para a secretária funcionar (ou, depois, o "termine de configurar").
       const fin = finishList();
       const finDone = fin.filter((x) => x[0]).length;
@@ -2281,7 +2447,7 @@
           <button type="button" class="btn ghost" id="fimLater">Esconder</button></div>
         </section>`;
       }
-      if (!on && S.biz.wa_phone_number_id) html += `<div class="banner warn">A secretária está <b>desligada</b>: ninguém está respondendo automaticamente. Toque em "Secretária desligada", lá em cima, para ligar.</div>`;
+      if (!on && S.biz.wa_phone_number_id && billState().ok) html += `<div class="banner warn">A secretária está <b>desligada</b>: ninguém está respondendo automaticamente. Toque em "Secretária desligada", lá em cima, para ligar.</div>`;
 
       // Uma coisa de cada vez: pedidos e conversas que precisam da pessoa, um cartão por vez.
       // "Depois" esconde só até sair do app (fica guardado na memória desta tela, não no banco).
@@ -3197,7 +3363,7 @@
       if (!error && count != null) {
         const [pName, lim] = PLANS[b.plan], pct = Math.min(100, Math.round((count / lim) * 100));
         const tone = count >= lim ? 'full' : pct >= 80 ? 'near' : '';
-        usageHtml = `<div class="use-card ${tone}"><div class="use-top"><b>Plano ${esc(pName)}</b><small class="tnum">${count} de ${lim}${b.plan === 'max' ? ' (uso justo)' : ''} conversas este mês</small></div>
+        usageHtml = `<div class="use-card ${tone}"><div class="use-top"><b>${billState(b).stage === 'free' ? `Plano ${esc(pName)}` : 'Conversas'}</b><small class="tnum">${count} de ${lim}${b.plan === 'max' ? ' (uso justo)' : ''} conversas este mês</small></div>
           <div class="use-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${lim}" aria-valuenow="${count}" aria-label="Conversas usadas este mês"><i style="width:${pct}%"></i></div>
           ${tone === 'full' ? '<p>Chegou ao limite do plano. A secretária atende só mais um pouco e depois deixa as conversas novas para você. Para aumentar, fale com o Entre.</p>' : tone === 'near' ? '<p>Está perto do limite do plano deste mês.</p>' : ''}</div>`;
       }
@@ -3254,8 +3420,9 @@
         ${hero({ title: 'Ajustes', art: ART.shop, bottom: `<div class="hero-biz"><span class="hero-av big">${bizAvatar()}</span><span><b>${esc(b.name)}</b><small>${esc(KINDS[b.kind]?.label || 'Meu negócio')}</small></span></div>` })}
         <div class="paper">
         <div class="bot-card"><span class="bot-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 012 2v9a2 2 0 01-2 2H10l-5 4v-4H4a2 2 0 01-2-2V6a2 2 0 012-2z"/><circle cx="8" cy="10.5" r="1.3"/><circle cx="12" cy="10.5" r="1.3"/><circle cx="16" cy="10.5" r="1.3"/></svg></span>
-          <span class="grow"><b>Secretária</b><small>${!b.wa_phone_number_id ? 'Começa quando o WhatsApp do negócio for conectado' : b.assistant_enabled ? 'Respondendo no WhatsApp' : 'Desligada: ninguém responde sozinho'}</small></span>
+          <span class="grow"><b>Secretária</b><small>${!b.wa_phone_number_id ? 'Começa quando o WhatsApp do negócio for conectado' : !billState().ok ? 'Parada: veja o plano logo abaixo' : b.assistant_enabled ? 'Respondendo no WhatsApp' : 'Desligada: ninguém responde sozinho'}</small></span>
           <button type="button" class="ios-switch${botOn() ? ' on' : ''}" data-bot aria-pressed="${botOn() ? 'true' : 'false'}" aria-label="${b.assistant_enabled ? 'Desligar' : 'Ligar'} a secretária"><i></i></button></div>
+        ${billCardHtml('ajustes')}
         ${usageHtml}
         ${S.bizList.length > 1 ? `<label class="card">Negócio<select id="bizSel">${S.bizList.map((x) => `<option value="${x.id}" ${x.id === b.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
         ${menuHtml}
