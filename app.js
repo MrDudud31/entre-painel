@@ -556,8 +556,8 @@
   // Negócio sem billing_status (demonstração, dados de mentira) = liberado, e nada disso aparece.
   const PLAN_INFO = {
     start: { name: 'Start', cents: 6900, sub: '150 conversas · umas 5 pessoas por dia' },
-    pro: { name: 'Pro', cents: 9900, sub: '600 conversas · umas 20 pessoas por dia' },
-    max: { name: 'Max', cents: 14900, sub: 'Até 2.000 conversas + WhatsApp direto com o Eduardo' },
+    pro: { name: 'Pro', cents: 9900, sub: '600 conversas · umas 23 pessoas por dia' },
+    max: { name: 'Max', cents: 11900, sub: '600 conversas + resposta do Eduardo no mesmo dia' },
   };
   function billState(b = S.biz, now = new Date()) {
     const st = b?.billing_status, n = now.getTime(), t = (x) => (x ? new Date(x).getTime() : NaN);
@@ -3355,7 +3355,7 @@
         ${s.active ? '' : '<i class="chip muted">Desativado</i>'}<b class="go">›</b></button>`;
     }).join('');
     // Plano e conversas da secretária no mês (27/11). Uma conversa = uma pessoa atendida num dia (tabela conversation_days).
-    const PLANS = { start: ['Start', 150], pro: ['Pro', 600], max: ['Max', 2000] };
+    const PLANS = { start: ['Start', 150], pro: ['Pro', 600], max: ['Max', 600] };
     let usageHtml = '';
     if (PLANS[b.plan]) {
       const d = new Date(), m0 = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
