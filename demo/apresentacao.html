@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#1F7A57">
+  <title>Entre · apresentação</title>
+  <!-- Demonstração para gravar vídeos (29/11): o app de verdade com um negócio de mentira. Nada vai para o banco.
+       Claro por padrão; ?escuro abre no modo escuro. -->
+  <script>(function () { document.documentElement.dataset.mode = /[?&]escuro\b/.test(location.search) ? 'dark' : 'light'; })();</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..600&family=DM+Sans:opsz,wght@9..40,400..700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css?v=20261127e">
+</head>
+<body>
+  <section id="boot" class="screen"><i class="boot-fill" aria-hidden="true"></i><div class="boot-logo"><span class="logo-badge"><svg class="entre-logo anim splash" viewBox="26 16 68 70" aria-hidden="true"><path class="b" d="M30 70 V34 A14 14 0 0 1 44 20 H76 A14 14 0 0 1 90 34 V56 A14 14 0 0 1 76 70 H48 L34 82 Z"/><circle class="d" cx="47" cy="45" r="5"/><circle class="d" cx="60" cy="45" r="5"/><circle class="d" cx="73" cy="45" r="5"/></svg></span><div class="boot-word"><b>Entre</b><small>Sua secretária de WhatsApp</small></div><p class="loading">Carregando…</p></div></section>
+  <section id="login" class="screen" hidden>
+    <div class="lg-top"><span class="logo-badge"><svg class="entre-logo" viewBox="26 16 68 70" aria-hidden="true"><path class="b" d="M30 70 V34 A14 14 0 0 1 44 20 H76 A14 14 0 0 1 90 34 V56 A14 14 0 0 1 76 70 H48 L34 82 Z"/><circle class="d" cx="47" cy="45" r="5"/><circle class="d" cx="60" cy="45" r="5"/><circle class="d" cx="73" cy="45" r="5"/></svg></span><div class="lg-word"><b>Entre</b><small>Sua secretária de WhatsApp</small></div></div>
+    <form id="loginForm" class="lg-sheet">
+      <h2 class="rv" style="--i:0">Que bom te ver</h2>
+      <label class="rv" style="--i:1">E-mail<input name="email" type="email" value="voce@seunegocio.com.br"></label>
+      <label class="rv" style="--i:2">Senha<input name="password" type="password" value="demonstracao"></label>
+      <button class="btn primary block rv" style="--i:3" type="submit">Entrar</button>
+      <p id="loginError" class="error"></p>
+      <p class="lg-safe rv" style="--i:5"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Conexão segura. Seus dados ficam protegidos.</p>
+    </form>
+  </section>
+  <section id="onboard" class="screen" hidden></section>
+  <div id="main" hidden>
+    <header class="top">
+      <div class="top-brand"><span id="bizMark"></span><div class="top-title"><small id="bizKind"></small><h1 id="bizName"></h1></div></div>
+      <button id="botPill" class="pill" type="button"></button>
+    </header>
+    <main id="view"></main>
+    <nav class="tabs" aria-label="Seções">
+      <button data-tab="inicio" type="button"><svg viewBox="0 0 24 24"><path d="M3.5 11.2L12 4.5l8.5 6.7V20a1 1 0 0 1-1 1h-4.5v-5.5h-6V21H4.5a1 1 0 0 1-1-1z"/></svg><span>Início</span><i class="badge" id="badgeInicio" hidden></i></button>
+      <button data-tab="agenda" type="button"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Agenda</span></button>
+      <button data-tab="clientes" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.5 2 7.5 6"/></svg><span>Clientes</span><i class="badge" id="badgeConversas" hidden></i></button>
+      <button data-tab="ajustes" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5"/><path d="M12 2.5v2M12 19.5v2M3.8 7.3l1.7 1M18.5 15.7l1.7 1M3.8 16.7l1.7-1M18.5 8.3l1.7-1"/></svg><span>Ajustes</span></button>
+    </nav>
+  </div>
+  <dialog id="sheet"></dialog>
+  <div id="toast" class="toast" role="status"></div>
+  <script>window.PERFIL = { slug: 'seunegocio', nome: 'Nome do seu negócio', dona: '', tipo: 'outro', endereco: 'Endereço do seu negócio',
+    equipe: [{ nome: 'Seu nome', art: '' }],
+    servicos: [
+      { nome: 'Terço personalizado', preco: 45, min: 30 },
+      { nome: 'Terço de cristal com nome', preco: 89, min: 30 },
+      { nome: 'Foto impressa 15x21', preco: 25, min: 15 },
+      { nome: 'Quadro com foto', preco: 79, min: 30 },
+      { nome: 'Kit lembrancinha de batizado (10 un.)', preco: 120, min: 30 },
+      { nome: 'Fotos polaroid (10 un.)', preco: 35, min: 15 }],
+    destaque: { servico: 'Terço personalizado', com: 'Seu nome', hora: 14, frase: 'buscar um terço personalizado' } };</script>
+  <script src="personalizar.js?v=20261212a"></script>
+  <script src="supabase-falso.js?v=20261129a"></script>
+  <script>window.ENTRE_CONFIG = { url: 'http://falso', key: 'falso' };</script>
+  <script src="../app.js?v=20261127e"></script>
+</body>
+</html>
