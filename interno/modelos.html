@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Entre · Modelos de mensagem</title>
+<style>
+  body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: #F4F6F1; color: #17302A; }
+  header { background: #1F7A57; color: #fff; padding: 18px 20px; }
+  header b { font-size: 20px; } header small { opacity: .8; display: block; }
+  main { max-width: 720px; margin: 0 auto; padding: 20px; }
+  .card { background: #fff; border: 2px solid #E1E7DF; border-radius: 16px; padding: 18px; margin-bottom: 18px; }
+  h2 { margin: 0 0 12px; font-size: 18px; }
+  label { display: block; font-weight: 600; margin: 12px 0 4px; font-size: 14px; }
+  input, select, textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 2px solid #E1E7DF; border-radius: 10px; font: inherit; }
+  textarea { min-height: 110px; }
+  button { background: #1F7A57; color: #fff; border: 0; border-radius: 12px; padding: 12px 18px; font: 600 16px system-ui; margin-top: 14px; cursor: pointer; }
+  button[disabled] { opacity: .5; }
+  .msg { margin-top: 12px; font-weight: 600; } .ok { color: #1F7A57; } .err { color: #B3261E; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { text-align: left; padding: 8px 6px; border-bottom: 1px solid #E1E7DF; }
+  .st { font-weight: 700; } .APPROVED { color: #1F7A57; } .PENDING { color: #C9772A; } .REJECTED { color: #B3261E; }
+  .preview { background: #E7F6EC; border-radius: 12px; padding: 12px; white-space: pre-wrap; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header><b>Entre</b><small>Modelos de mensagem do WhatsApp</small></header>
+<main>
+  <section class="card" id="login" hidden>
+    <h2>Entrar</h2>
+    <label>E-mail<input id="em" type="email"></label>
+    <label>Senha<input id="pw" type="password"></label>
+    <button id="entrar">Entrar</button>
+    <p class="msg err" id="lerr"></p>
+  </section>
+  <div id="app" hidden>
+    <section class="card">
+      <h2>Criar modelo</h2>
+      <label>Nome (só letras minúsculas, números e _)<input id="nome" value="horario_remarcado"></label>
+      <label>Categoria<select id="cat"><option value="UTILITY">Utilidade</option><option value="MARKETING">Marketing</option></select></label>
+      <label>Idioma<select id="lang"><option value="pt_BR">Português (Brasil)</option></select></label>
+      <label>Texto (use {{1}}, {{2}}… para as partes que mudam)<textarea id="texto">Olá, {{1}}! Seu horário em {{2}} foi remarcado para {{3}}. Se precisar mudar, responda esta mensagem.</textarea></label>
+      <label>Exemplos das partes que mudam (separados por ;)<input id="ex" value="Mariana; Studio Bela; sábado, 19/12 às 14:00"></label>
+      <div class="preview" id="prev"></div>
+      <button id="criar">Criar modelo</button>
+      <p class="msg" id="cmsg"></p>
+    </section>
+    <section class="card">
+      <h2>Modelos da conta</h2>
+      <table><thead><tr><th>Nome</th><th>Categoria</th><th>Idioma</th><th>Situação</th></tr></thead><tbody id="lista"></tbody></table>
+      <button id="atualizar">Atualizar lista</button>
+    </section>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script src="../config.js"></script>
+<script>
+  const sb = supabase.createClient(ENTRE_CONFIG.url, ENTRE_CONFIG.key);
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const ST = { APPROVED: 'Aprovado', PENDING: 'Em análise', REJECTED: 'Recusado', PAUSED: 'Pausado', DISABLED: 'Desativado' };
+  const CAT = { UTILITY: 'Utilidade', MARKETING: 'Marketing', AUTHENTICATION: 'Autenticação' };
+  const exs = () => $('ex').value.split(';').map((s) => s.trim()).filter(Boolean);
+  function prev() { let t = $('texto').value; exs().forEach((v, i) => { t = t.split('{{' + (i + 1) + '}}').join(v); }); $('prev').textContent = t; }
+  ['texto', 'ex'].forEach((id) => $(id).addEventListener('input', prev));
+  async function call(body) { const { data, error } = await sb.functions.invoke('modelos', { body });
+    if (error) { let m = 'Erro'; try { m = (await error.context.json()).erro || m; } catch (e) {} throw new Error(m); } return data; }
+  async function listar() {
+    $('lista').innerHTML = '<tr><td colspan="4">Carregando…</td></tr>';
+    try { const d = await call({ acao: 'listar' });
+      $('lista').innerHTML = d.modelos.map((m) => `<tr><td>${esc(m.name)}</td><td>${esc(CAT[m.category] || m.category)}</td><td>${esc(m.language)}</td><td class="st ${esc(m.status)}">${esc(ST[m.status] || m.status)}</td></tr>`).join('');
+    } catch (e) { $('lista').innerHTML = `<tr><td colspan="4" class="err">${esc(e.message)}</td></tr>`; }
+  }
+  $('criar').onclick = async () => {
+    $('criar').disabled = true; $('cmsg').className = 'msg'; $('cmsg').textContent = 'Enviando para a Meta…';
+    try { const d = await call({ acao: 'criar', nome: $('nome').value, categoria: $('cat').value, idioma: $('lang').value, texto: $('texto').value, exemplos: exs() });
+      $('cmsg').className = 'msg ok'; $('cmsg').textContent = 'Modelo criado. Situação: ' + (ST[d.status] || d.status) + '.'; listar();
+    } catch (e) { $('cmsg').className = 'msg err'; $('cmsg').textContent = e.message; }
+    $('criar').disabled = false;
+  };
+  $('atualizar').onclick = listar;
+  $('entrar').onclick = async () => { const { error } = await sb.auth.signInWithPassword({ email: $('em').value, password: $('pw').value });
+    if (error) $('lerr').textContent = 'E-mail ou senha errados.'; else show(); };
+  async function show() { const { data } = await sb.auth.getSession(); const on = !!data.session;
+    $('login').hidden = on; $('app').hidden = !on; if (on) { prev(); listar(); } }
+  show();
+</script>
+</body>
+</html>
