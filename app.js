@@ -3343,6 +3343,58 @@
     return `${dayTxt} · ${ranges(days[0]).map((h) => `${hh(h.opens.slice(0, 5))} às ${hh(h.closes.slice(0, 5))}`).join(' e ')}`;
   }
 
+  // ---------- Avisos no celular (17/12/2026) ----------
+  // A notificação chega pelo sw.js. No iPhone só funciona com o Entre aberto pelo ícone da tela de início.
+  const VAPID = CFG.vapid || '';
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  function avisosResumo(b) {
+    const on = [b.notify_push !== false && 'celular', b.notify_whatsapp !== false && 'WhatsApp'].filter(Boolean);
+    return on.length ? `No ${on.join(' e no ')}${b.notify_daily !== false ? ' · resumo às 20h' : ''}` : 'Desligados';
+  }
+  const b64ToBytes = (s) => { const p = '='.repeat((4 - (s.length % 4)) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
+  async function pushSub() {
+    if (!pushSupported()) return null;
+    const reg = await navigator.serviceWorker.getRegistration();
+    return reg ? reg.pushManager.getSubscription() : null;
+  }
+  async function pushOn() {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('Você não deixou o Entre mandar notificação. Para liberar, vá nas configurações do navegador.');
+    const reg = await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID) }));
+    const j = sub.toJSON();
+    must(await sb.from('push_subscriptions').upsert({ business_id: S.biz.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: 'endpoint' }));
+  }
+  async function pushOff() {
+    const sub = await pushSub();
+    if (!sub) return;
+    await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+    await sub.unsubscribe();
+  }
+  async function drawPushBox(box) {
+    if (!box) return;
+    const say = (html) => { box.innerHTML = html; };
+    if (!VAPID) return say('<p class="hint">A notificação no celular chega em breve. Por enquanto os avisos vão pelo WhatsApp.</p>');
+    if (isIOS && !standalone()) return say(`<div class="banner"><b>No iPhone, falta um passo.</b><br>A notificação só funciona com o Entre na tela de início:
+      <ol><li>Toque em <b>Compartilhar</b> (o quadrado com a seta para cima).</li><li>Toque em <b>Adicionar à Tela de Início</b>.</li><li>Abra o Entre pelo ícone novo e volte aqui.</li></ol></div>`);
+    if (!pushSupported()) return say('<p class="hint">Este navegador não recebe notificação. Tente pelo Chrome no Android ou pelo app na tela de início do iPhone.</p>');
+    if (Notification.permission === 'denied') return say('<p class="hint"><span class="err">As notificações estão bloqueadas para o Entre neste celular.</span> Libere nas configurações do navegador e volte aqui.</p>');
+    const sub = await pushSub();
+    say(sub ? '<p><span class="chip ok">Ligada neste celular</span></p><button type="button" class="btn small ghost" id="pushOff">Desligar neste celular</button>'
+      : '<p class="hint">Falta ligar neste celular. Em cada aparelho é preciso ligar uma vez.</p><button type="button" class="btn small" id="pushOn">Ligar neste celular</button>');
+    $('#pushOn', box)?.addEventListener('click', async (e) => {
+      await busy(e.currentTarget, async () => { await pushOn(); toast('Pronto: este celular vai receber os avisos ✅', 'ok'); });
+      drawPushBox(box);
+    });
+    $('#pushOff', box)?.addEventListener('click', async (e) => {
+      await busy(e.currentTarget, async () => { await pushOff(); toast('Este celular não vai mais receber notificação.', 'ok'); });
+      drawPushBox(box);
+    });
+  }
+
   VIEWS.ajustes = async (opts = {}) => {
     await loadBizData();
     const b = S.biz;
@@ -3403,6 +3455,7 @@
         ['link', 'Link de agendamento', b.booking_link_enabled ? 'Ligado' : 'Desligado', false, '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'],
       ]],
       ['App', [
+        ['avisos', 'Avisos', avisosResumo(b), false, '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'],
         ['aparencia', 'Aparência', 'Claro ou escuro, som, logo e capa', false, '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.9 1.4-1.9-.5-1.2.3-2.6 1.6-2.6H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>'],
         ['conta', 'Minha conta', 'Trocar senha e sair', false, '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.2-6 8-6s7 2 8 6"/>'],
       ]],
@@ -3410,7 +3463,7 @@
     const TITLES = Object.fromEntries(MENU.flatMap(([, rows]) => rows.map(([k, t]) => [k, t])));
     const chev = '<svg class="go-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
     // Ícones em quadradinhos coloridos, como nos Ajustes do iPhone (vermelho quando falta algo).
-    const IC_COLOR = { servicos: '#1F7A57', horarios: '#E8872F', equipe: '#2B5C8F', negocio: '#6A3F94', secretaria: '#12241F', whatsapp: '#25A366', link: '#2BB673', aparencia: '#C2417A', conta: '#7A8580' };
+    const IC_COLOR = { servicos: '#1F7A57', horarios: '#E8872F', equipe: '#2B5C8F', negocio: '#6A3F94', secretaria: '#12241F', whatsapp: '#25A366', link: '#2BB673', avisos: '#D9A21B', aparencia: '#C2417A', conta: '#7A8580' };
     const menuHtml = MENU.map(([g, rows]) => `<h3 class="sec-title small">${esc(g)}</h3><section class="card more-list">
       ${rows.map(([k, t, s, warn, ic]) => `<button type="button" class="more-row" data-set-open="${k}"><span class="more-ic${warn ? ' warn' : ''}" style="--ic:${warn ? '#E5484D' : IC_COLOR[k] || '#1F7A57'}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span>
         <span class="grow"><b>${esc(t)}</b><small class="${warn ? 'warn-txt' : ''}">${esc(s)}</small></span>${chev}</button>`).join('')}</section>`).join('');
@@ -3512,6 +3565,18 @@
         ${b.wa_phone_number_id ? '<p><span class="chip ok">Conectado</span> O WhatsApp do negócio está ligado à secretária.</p>'
           : '<p><span class="chip warn">Ainda não conectado</span></p><p class="hint">A equipe Entre faz essa ligação com você (leva uns 15 minutos, pelo celular). Enquanto isso, você já pode deixar serviços, preços e horários prontos.</p>'}
       </details>
+      <details class="card set-page" ${sec('avisos')}><summary>Avisos</summary>
+        <form id="avisoForm">
+          <p class="hint">O Entre avisa você quando um cliente pede horário, cancela ou quer falar com você. Às 20h chega um resumo do dia.</p>
+          <label class="switch"><input type="checkbox" name="notify_push" ${b.notify_push !== false ? 'checked' : ''}><span>Notificação no celular</span></label>
+          <div id="pushBox" class="push-box" style="margin:0 0 14px"></div>
+          <label class="switch"><input type="checkbox" name="notify_whatsapp" ${b.notify_whatsapp !== false ? 'checked' : ''}><span>Mensagem no meu WhatsApp</span></label>
+          <p class="hint">${b.owner_whatsapp ? `Vai para ${esc(phoneText(b.owner_whatsapp))}. Para trocar, veja em Dados do negócio.` : '<span class="err">Falta o seu número.</span> Coloque em Dados do negócio › Seu WhatsApp.'}</p>
+          <label class="switch"><input type="checkbox" name="notify_daily" ${b.notify_daily !== false ? 'checked' : ''}><span>Resumo do dia às 20h</span></label>
+          <p class="hint">Quanto entrou hoje, faltas e cancelamentos, e como está amanhã. Os números vêm da sua agenda.</p>
+          <button type="submit" class="btn primary block">Salvar avisos</button>
+        </form>
+      </details>
       <details class="card set-page" ${sec('conta')}><summary>Minha conta</summary>
         <p class="muted">Entrou como ${esc(S.session.user.email)}</p>
         <button type="button" class="btn ghost block" id="changePass">Trocar minha senha</button>
@@ -3543,6 +3608,19 @@
       await loadBizData(); renderTop(); go('inicio');
     });
     // ---- Aparência: prévia ao vivo; só fica salvo ao tocar em "Salvar aparência"
+    // ---- Avisos (17/12): chaves salvas no negócio; a notificação também precisa ser ativada em cada celular.
+    const avForm = $('#avisoForm');
+    drawPushBox($('#pushBox', v));
+    avForm.onsubmit = async (e) => {
+      e.preventDefault();
+      await busy($('button[type=submit]', avForm), async () => {
+        const f = new FormData(avForm);
+        must(await sb.from('businesses').update({ notify_push: f.has('notify_push'), notify_whatsapp: f.has('notify_whatsapp'), notify_daily: f.has('notify_daily') }).eq('id', b.id));
+        await reloadBiz();
+        S.bizList = S.bizList.map((x) => (x.id === S.biz.id ? S.biz : x));
+        toast('Avisos salvos ✅', 'ok');
+      });
+    };
     const look = $('#lookForm');
     const thumb = (el, url) => { el.style.backgroundImage = url ? `url("${String(url).replace(/["\\]/g, '')}")` : ''; };
     thumb($('#logoThumb'), b.logo_url); thumb($('#coverThumb'), b.cover_url);
