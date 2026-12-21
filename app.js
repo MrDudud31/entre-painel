@@ -2667,7 +2667,8 @@
     $$('[data-ym]', form).forEach((b) => { b.onclick = () => { b.disabled = true; openReport(b.dataset.ym).catch(fatal); }; });
     // Planilha (abre no Excel e no Google Planilhas): um atendimento por linha
     $('#repCsv', form)?.addEventListener('click', () => {
-      const cell = (v) => { const s = String(v ?? ''); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+      // Nome que começa com = + - @ viraria fórmula no Excel (qualquer um escreve o nome no link): o apóstrofo deixa como texto.
+      const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r\n]/.test(s)) s = "'" + s; return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
       const num = (c) => (c == null ? '' : (c / 100).toFixed(2).replace('.', ','));
       const lines = [['Data', 'Hora', 'Cliente', 'Serviço', 'Profissional', 'Situação', 'Preço', 'Recebido', 'Forma', 'Origem'].join(';')];
       [...inMonth].sort((a, b) => a.starts_at.localeCompare(b.starts_at)).forEach((b) => {
