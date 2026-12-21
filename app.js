@@ -308,6 +308,10 @@
     if (error?.code === '23505') return 'Isso já existe.';
     if (error?.code === '42501' || /permission denied|row-level security/i.test(msg)) return 'Você não tem permissão para isso.';
     if (/Failed to fetch|NetworkError/i.test(msg)) return 'Sem internet. Tente de novo.';
+    if (/auth session missing|session.*(expired|not found)|refresh token/i.test(msg)) return 'Sua sessão acabou. Entre de novo com seu e-mail e senha.';
+    if (/invalid login credentials/i.test(msg)) return 'E-mail ou senha errados.';
+    if (/email not confirmed/i.test(msg)) return 'Falta confirmar o e-mail: abra o link que mandamos para você.';
+    if (/password should be at least|weak password/i.test(msg)) return 'A senha precisa ter pelo menos 8 letras ou números.';
     return msg;
   }
   const must = ({ data, error }) => { if (error) throw new Error(friendly(error)); return data; };
@@ -441,7 +445,7 @@
     const out = $('#loginError');
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { out.textContent = 'Escreva o seu e-mail no campo acima e toque de novo em "Esqueci minha senha".'; $('#loginForm input[name=email]').focus(); return; }
     btn.disabled = true;
-    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/app/' });
     btn.disabled = false;
     out.textContent = error && /sending/i.test(error.message) ? 'Não deu para mandar o e-mail agora. Tente de novo daqui a alguns minutos.'
       : error && !/rate|limit/i.test(error.message) ? friendly(error)
@@ -465,8 +469,13 @@
         if (p1.length < 8) return void ($('#npError').textContent = 'A senha precisa ter pelo menos 8 letras ou números.');
         if (p1 !== p2) return void ($('#npError').textContent = 'As duas senhas estão diferentes.');
         const b = $('button[type=submit]', f); b.disabled = true;
+        // 21/12: o "Auth session missing!" de 15/12 era o link aberto sem sessão (outra aba, link vencido ou já usado).
+        // Confere antes e, sem sessão, explica e volta para o "Esqueci minha senha" em vez de mostrar o erro em inglês.
+        const { data: cur } = await sb.auth.getSession();
+        if (!cur?.session) { b.disabled = false; return void linkVencido(); }
         const { error } = await sb.auth.updateUser({ password: p1 });
         b.disabled = false;
+        if (error && /session/i.test(error.message)) return void linkVencido();
         if (error) return void ($('#npError').textContent = /same|different/i.test(error.message) ? 'Escolha uma senha diferente da antiga.' : friendly(error));
         RECOVERY = false;
         history.replaceState(null, '', location.pathname + location.search);
@@ -478,9 +487,21 @@
     show('login');
   }
 
+  // Link de senha vencido, já usado ou aberto sem sessão: volta para o login com o aviso e o e-mail para pedir outro.
+  function linkVencido() {
+    RECOVERY = false;
+    history.replaceState(null, '', location.pathname);
+    $('#newPassForm')?.remove();
+    $('#loginForm').hidden = false;
+    show('login');
+    $('#loginError').textContent = 'Esse link de senha venceu ou já foi usado. Escreva seu e-mail e toque em "Esqueci minha senha" para receber outro. Abra só o link mais novo, uma vez.';
+  }
+
   async function boot() {
     loadFonts(store.get('style')); // o estilo salvo neste celular já vale na primeira tela
     applyMode();
+    // Link do e-mail que deu erro (ex.: #error_code=otp_expired): avisa em português em vez de abrir a tela vazia.
+    if (/error_code=|error_description=/.test(location.hash)) setTimeout(linkVencido, 0);
     sb.auth.onAuthStateChange((event, session) => {
       S.session = session;
       // Veio pelo link de "esqueci minha senha": primeiro cria a senha nova, depois abre o app.
@@ -556,8 +577,8 @@
   // Negócio sem billing_status (demonstração, dados de mentira) = liberado, e nada disso aparece.
   const PLAN_INFO = {
     start: { name: 'Start', cents: 6900, sub: '150 conversas · umas 5 pessoas por dia' },
-    pro: { name: 'Pro', cents: 9900, sub: '600 conversas · umas 23 pessoas por dia' },
-    max: { name: 'Max', cents: 11900, sub: '600 conversas + resposta do Eduardo no mesmo dia' },
+    pro: { name: 'Pro', cents: 9900, sub: '600 conversas · umas 20 pessoas por dia' },
+    max: { name: 'Max', cents: 14900, sub: '1.000 conversas · resumo do dia e avisos no celular · ajuda do Eduardo no mesmo dia' },
   };
   function billState(b = S.biz, now = new Date()) {
     const st = b?.billing_status, n = now.getTime(), t = (x) => (x ? new Date(x).getTime() : NaN);
@@ -651,7 +672,7 @@
     const cards = Object.entries(PLAN_INFO).map(([k, p]) => `<label class="plan-opt"><input type="radio" name="plano" value="${k}" ${k === cur ? 'checked' : ''}>
       <span class="po-in"><span class="po-top"><b>${esc(p.name)}</b>${k === 'pro' ? '<em>mais escolhido</em>' : ''}</span>
       <span class="po-price">${esc(money(p.cents))} <small>/mês</small></span><small>${esc(p.sub)}</small></span></label>`).join('');
-    const form = sheet(hasCard ? 'Trocar de plano' : 'Escolha seu plano', `<p class="muted">Muda o número de conversas por mês. O resto é igual.</p>
+    const form = sheet(hasCard ? 'Trocar de plano' : 'Escolha seu plano', `<p class="muted">Start e Pro mudam só o número de conversas. O Max também tem o resumo do dia, os avisos no celular e a ajuda do Eduardo.</p>
       <div class="plan-list" role="radiogroup" aria-label="Planos">${cards}</div>
       ${hasCard ? '<p class="muted small">O valor novo vale a partir da próxima cobrança, no mesmo cartão.</p>'
         : `<label>E-mail da sua conta Mercado Pago<input name="email" type="email" inputmode="email" autocomplete="email" maxlength="200" required value="${esc(email)}"></label>
@@ -3350,8 +3371,9 @@
   const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
   const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   function avisosResumo(b) {
-    const on = [b.notify_push !== false && 'celular', b.notify_whatsapp !== false && 'WhatsApp'].filter(Boolean);
-    return on.length ? `No ${on.join(' e no ')}${b.notify_daily !== false ? ' · resumo às 20h' : ''}` : 'Desligados';
+    const max = b.plan === 'max'; // 21/12: celular e resumo do dia só no Max
+    const on = [max && b.notify_push !== false && 'celular', b.notify_whatsapp !== false && 'WhatsApp'].filter(Boolean);
+    return on.length ? `No ${on.join(' e no ')}${max && b.notify_daily !== false ? ' · resumo às 20h' : ''}` : 'Desligados';
   }
   const b64ToBytes = (s) => { const p = '='.repeat((4 - (s.length % 4)) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
   async function pushSub() {
@@ -3362,7 +3384,7 @@
   async function pushOn() {
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') throw new Error('Você não deixou o Entre mandar notificação. Para liberar, vá nas configurações do navegador.');
-    const reg = await navigator.serviceWorker.register('sw.js');
+    const reg = await navigator.serviceWorker.register('/sw.js') /* raiz: vale para / e /app/ e mantém os aparelhos já ligados */;
     await navigator.serviceWorker.ready;
     const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID) }));
     const j = sub.toJSON();
@@ -3407,7 +3429,7 @@
         ${s.active ? '' : '<i class="chip muted">Desativado</i>'}<b class="go">›</b></button>`;
     }).join('');
     // Plano e conversas da secretária no mês (27/11). Uma conversa = uma pessoa atendida num dia (tabela conversation_days).
-    const PLANS = { start: ['Start', 150], pro: ['Pro', 600], max: ['Max', 600] };
+    const PLANS = { start: ['Start', 150], pro: ['Pro', 600], max: ['Max', 1000] };
     let usageHtml = '';
     if (PLANS[b.plan]) {
       const d = new Date(), m0 = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
@@ -3415,7 +3437,7 @@
       if (!error && count != null) {
         const [pName, lim] = PLANS[b.plan], pct = Math.min(100, Math.round((count / lim) * 100));
         const tone = count >= lim ? 'full' : pct >= 80 ? 'near' : '';
-        usageHtml = `<div class="use-card ${tone}"><div class="use-top"><b>${billState(b).stage === 'free' ? `Plano ${esc(pName)}` : 'Conversas'}</b><small class="tnum">${count} de ${lim}${b.plan === 'max' ? ' (uso justo)' : ''} conversas este mês</small></div>
+        usageHtml = `<div class="use-card ${tone}"><div class="use-top"><b>${billState(b).stage === 'free' ? `Plano ${esc(pName)}` : 'Conversas'}</b><small class="tnum">${count} de ${lim} conversas este mês</small></div>
           <div class="use-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${lim}" aria-valuenow="${count}" aria-label="Conversas usadas este mês"><i style="width:${pct}%"></i></div>
           ${tone === 'full' ? '<p>Chegou ao limite do plano. A secretária atende só mais um pouco e depois deixa as conversas novas para você. Para aumentar, fale com o Entre.</p>' : tone === 'near' ? '<p>Está perto do limite do plano deste mês.</p>' : ''}</div>`;
       }
@@ -3567,13 +3589,15 @@
       </details>
       <details class="card set-page" ${sec('avisos')}><summary>Avisos</summary>
         <form id="avisoForm">
-          <p class="hint">O Entre avisa você quando um cliente pede horário, cancela ou quer falar com você. Às 20h chega um resumo do dia.</p>
-          <label class="switch"><input type="checkbox" name="notify_push" ${b.notify_push !== false ? 'checked' : ''}><span>Notificação no celular</span></label>
-          <div id="pushBox" class="push-box" style="margin:0 0 14px"></div>
+          <p class="hint">O Entre avisa você quando um cliente pede horário, cancela ou quer falar com você.${b.plan === 'max' ? ' Às 20h chega um resumo do dia.' : ''}</p>
+          ${b.plan === 'max' ? `<label class="switch"><input type="checkbox" name="notify_push" ${b.notify_push !== false ? 'checked' : ''}><span>Notificação no celular</span></label>
+          <div id="pushBox" class="push-box" style="margin:0 0 14px"></div>` : ''}
           <label class="switch"><input type="checkbox" name="notify_whatsapp" ${b.notify_whatsapp !== false ? 'checked' : ''}><span>Mensagem no meu WhatsApp</span></label>
           <p class="hint">${b.owner_whatsapp ? `Vai para ${esc(phoneText(b.owner_whatsapp))}. Para trocar, veja em Dados do negócio.` : '<span class="err">Falta o seu número.</span> Coloque em Dados do negócio › Seu WhatsApp.'}</p>
-          <label class="switch"><input type="checkbox" name="notify_daily" ${b.notify_daily !== false ? 'checked' : ''}><span>Resumo do dia às 20h</span></label>
-          <p class="hint">Quanto entrou hoje, faltas e cancelamentos, e como está amanhã. Os números vêm da sua agenda.</p>
+          ${b.plan === 'max' ? `<label class="switch"><input type="checkbox" name="notify_daily" ${b.notify_daily !== false ? 'checked' : ''}><span>Resumo do dia às 20h</span></label>
+          <p class="hint">Quanto entrou hoje, faltas e cancelamentos, e como está amanhã. Os números vêm da sua agenda.</p>`
+            : `<div class="banner"><b>No plano Max, tem mais:</b> notificação no celular na hora e, às 20h, o resumo do dia com quanto entrou e como está amanhã.
+            <button type="button" class="btn small" id="avisoMax">Ver o plano Max</button></div>`}
           <button type="submit" class="btn primary block">Salvar avisos</button>
         </form>
       </details>
@@ -3611,11 +3635,15 @@
     // ---- Avisos (17/12): chaves salvas no negócio; a notificação também precisa ser ativada em cada celular.
     const avForm = $('#avisoForm');
     drawPushBox($('#pushBox', v));
+    $('#avisoMax', v)?.addEventListener('click', () => planSheet());
     avForm.onsubmit = async (e) => {
       e.preventDefault();
       await busy($('button[type=submit]', avForm), async () => {
         const f = new FormData(avForm);
-        must(await sb.from('businesses').update({ notify_push: f.has('notify_push'), notify_whatsapp: f.has('notify_whatsapp'), notify_daily: f.has('notify_daily') }).eq('id', b.id));
+        // Fora do Max as chaves de celular e resumo não aparecem: guarda só o WhatsApp e deixa as outras como estão.
+        const upd = { notify_whatsapp: f.has('notify_whatsapp') };
+        if (b.plan === 'max') { upd.notify_push = f.has('notify_push'); upd.notify_daily = f.has('notify_daily'); }
+        must(await sb.from('businesses').update(upd).eq('id', b.id));
         await reloadBiz();
         S.bizList = S.bizList.map((x) => (x.id === S.biz.id ? S.biz : x));
         toast('Avisos salvos ✅', 'ok');

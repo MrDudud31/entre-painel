@@ -1,68 +1,117 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Entre</title>
-  <meta name="theme-color" content="#1F7A57">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Entre">
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <!-- Aplica o estilo escolhido antes de desenhar a tela (sem "piscar" no estilo padrão) -->
-  <!-- 25/11: um visual só do Entre no painel (os estilos por ramo ficam só na prévia do primeiro acesso) -->
-  <script>(function () { var d = document.documentElement, m = 'auto'; try { m = localStorage.getItem('entre.painel.mode') || 'auto'; } catch (e) {} var dark = m === 'dark' || (m !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); d.dataset.mode = dark ? 'dark' : 'light'; })();</script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..600&family=DM+Sans:opsz,wght@9..40,400..700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261206a">
+<meta charset="utf-8">
+<script src="/vai-para-app.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entre | Secretária de WhatsApp para quem atende com hora marcada</title>
+<meta name="description" content="A secretária do Entre responde no WhatsApp, oferece horários livres e envia os pedidos para sua agenda. Experimente por 7 dias grátis. Planos a partir de R$ 69 por mês.">
+<meta name="theme-color" content="#082f27">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="v4/site.css">
+<script>window.ENTRE_SIGNUP_READY=true;</script>
+<script defer src="v4/entre.js"></script>
 </head>
 <body>
-  <!-- Primeira carga (some quando o painel abre; vira aviso de erro se faltar internet) -->
-  <!-- Abertura (25/11): fundo escuro, a logo se desenha, o nome sobe, um círculo verde toma a tela e a logo vai para o lugar dela -->
-  <section id="boot" class="screen"><i class="boot-fill" aria-hidden="true"></i><div class="boot-logo"><span class="logo-badge"><svg class="entre-logo anim splash" viewBox="26 16 68 70" aria-hidden="true"><path class="b" d="M30 70 V34 A14 14 0 0 1 44 20 H76 A14 14 0 0 1 90 34 V56 A14 14 0 0 1 76 70 H48 L34 82 Z"/><circle class="d" cx="47" cy="45" r="5"/><circle class="d" cx="60" cy="45" r="5"/><circle class="d" cx="73" cy="45" r="5"/></svg></span><div class="boot-word"><b>Entre</b><small>Sua secretária de WhatsApp</small></div><p class="loading">Carregando…</p></div></section>
-
-  <!-- Entrar -->
-  <section id="login" class="screen" hidden>
-    <div class="lg-top"><span class="logo-badge"><svg class="entre-logo" viewBox="26 16 68 70" aria-hidden="true"><path class="b" d="M30 70 V34 A14 14 0 0 1 44 20 H76 A14 14 0 0 1 90 34 V56 A14 14 0 0 1 76 70 H48 L34 82 Z"/><circle class="d" cx="47" cy="45" r="5"/><circle class="d" cx="60" cy="45" r="5"/><circle class="d" cx="73" cy="45" r="5"/></svg></span><div class="lg-word"><b>Entre</b><small>Sua secretária de WhatsApp</small></div></div>
-    <form id="loginForm" class="lg-sheet">
-      <h2 class="rv" style="--i:0">Que bom te ver</h2>
-      <label class="rv" style="--i:1">E-mail<input name="email" type="email" autocomplete="username" placeholder="voce@email.com" required></label>
-      <label class="rv" style="--i:2">Senha<input name="password" type="password" autocomplete="current-password" placeholder="Sua senha" required></label>
-      <button class="btn primary block rv" style="--i:3" type="submit">Entrar</button>
-      <p id="loginError" class="error" role="alert"></p>
-      <p class="hint rv" style="--i:4"><button type="button" class="link-btn" id="forgotBtn">Esqueci minha senha</button></p>
-      <p class="hint lg-terms rv" style="--i:4">Ao entrar, você concorda com os <a href="termos.html" target="_blank" rel="noopener">Termos de uso</a> e a <a href="privacidade.html" target="_blank" rel="noopener">Política de Privacidade</a>.<br>Entre · 70.369.263 EVA MARINA FERRAZ ARTEMAN · CNPJ 70.369.263/0001-58</p>
-      <p class="lg-safe rv" style="--i:5"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Conexão segura. Seus dados ficam protegidos.</p>
-    </form>
-  </section>
-
-  <!-- Primeiro acesso: cadastrar o negócio -->
-  <section id="onboard" class="screen" hidden></section>
-
-  <!-- Painel -->
-  <div id="main" hidden>
-    <header class="top">
-      <div class="top-brand"><span id="bizMark"></span><div class="top-title"><small id="bizKind"></small><h1 id="bizName"></h1></div></div>
-      <button id="botPill" class="pill" type="button"></button>
-    </header>
-    <main id="view" aria-live="polite"></main>
-    <nav class="tabs" aria-label="Seções">
-      <button data-tab="inicio" type="button"><svg viewBox="0 0 24 24"><path d="M3.5 11.2L12 4.5l8.5 6.7V20a1 1 0 0 1-1 1h-4.5v-5.5h-6V21H4.5a1 1 0 0 1-1-1z"/></svg><span>Início</span><i class="badge" id="badgeInicio" hidden></i></button>
-      <button data-tab="agenda" type="button"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Agenda</span></button>
-      <button data-tab="clientes" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.5 2 7.5 6"/></svg><span>Clientes</span><i class="badge" id="badgeConversas" hidden></i></button>
-      <button data-tab="ajustes" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5"/><path d="M12 2.5v2M12 19.5v2M3.8 7.3l1.7 1M18.5 15.7l1.7 1M3.8 16.7l1.7-1M18.5 8.3l1.7-1"/></svg><span>Ajustes</span></button>
-    </nav>
-  </div>
-
-  <dialog id="sheet"></dialog>
-  <div id="toast" class="toast" role="status"></div>
-
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
-  <script src="config.js?v=20261217a"></script>
-  <script src="app.js?v=20261217a"></script>
-</body>
-</html>
+<svg style="display:none" aria-hidden="true"><defs>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5"/></symbol>
+<symbol id="chat" viewBox="0 0 24 24"><path d="M4 17a10 10 0 1 1 4 4l-6 1z"/><path d="M8 8q1 7 8 8l1-2-3-1-1 1-3-3 1-1-1-3z"/></symbol>
+</defs></svg>
+<header><div class="wrap bar">
+<a href="#topo" class="brand"><img src="icon.svg" alt="">Entre</a>
+<nav aria-label="Principal"><a href="#demo">Demonstração</a><a href="#videos">Como funciona</a><a href="#planos">Planos</a><a href="#duvidas">Dúvidas</a></nav>
+<div class="actions"><a class="login" href="https://useentre.com.br/app/">Entrar no app <svg aria-hidden="true"><use href="#arrow"/></svg></a><button class="btn small gold" data-plan="">Testar grátis</button></div>
+</div></header>
+<main id="topo">
+<section class="stage">
+<div class="wrap">
+<div class="introMain">
+<h1>Você atende. <em>O Entre agenda.</em></h1>
+<p>Sua secretária com IA responde no WhatsApp, oferece horários livres e manda os pedidos direto pro seu app.</p>
+<div class="row"><button class="btn gold" data-plan="">Testar 7 dias grátis <svg aria-hidden="true"><use href="#arrow"/></svg></button><a href="#demo" class="try"><span aria-hidden="true">▶</span> Experimentar a demo</a></div>
+<div class="cost">A partir de R$ 69/mês <i></i> Sem fidelidade</div>
+</div>
+<div id="demo" aria-label="Demonstração interativa">
+<div class="switcher"><div class="modes" role="group" aria-label="Ramo do negócio"><button aria-pressed="true">Salão</button><button aria-pressed="false">Barbearia</button><button aria-pressed="false">Manicure</button></div>
+<div class="controls"><button id="pause" aria-label="Pausar demonstração">Ⅱ</button><button id="replay" aria-label="Repetir demonstração"><span aria-hidden="true">↻</span> Repetir</button></div></div>
+<div class="pair">
+<div class="whatsapp">
+<div class="top"><span class="avatar">SB</span><div><b id="shop">Studio Bela</b><small id="presence">online</small></div><svg aria-hidden="true"><use href="#chat"/></svg> WhatsApp</div>
+<div id="talk" aria-live="polite"></div>
+<div id="choices"></div>
+</div>
+<div class="sync" aria-hidden="true"><span><svg><use href="#arrow"/></svg></span></div>
+<div class="agenda">
+<div class="top"><img alt="" src="icon.svg"><b>Agenda</b><span class="status">Secretária ligada</span></div>
+<div class="day"><strong id="date">Amanhã</strong><svg aria-hidden="true"><use href="#cal"/></svg></div>
+<div id="slots" aria-live="polite"></div>
+</div>
+</div>
+<div class="hint">Demonstração com dados fictícios. Escolha um horário e confirme o pedido no app.</div><button hidden id="previewReset">Encerrar prévia local e apagar perfil</button>
+</div>
+</div>
+</section>
+<section class="wrap feature block" id="videos">
+<div class="film"><video controls playsinline preload="none" poster="v4/dia.jpg" src="v4/dia.mp4" aria-label="Vídeo do atendimento e do painel do Entre"></video></div>
+<div><h2>Você termina o corte.<br><em>O Entre cuida da agenda.</em></h2>
+<p>O cliente quer saber se tem horário amanhã. O Entre consulta a agenda e oferece as vagas. Você abre o app, confere o pedido e confirma.</p>
+<p>Se precisar conversar pessoalmente, assuma o atendimento pelo app. O histórico fica ali.</p>
+<a class="btn" href="https://wa.me/551152960915?text=Oi%21%20Tem%20corte%20amanh%C3%A3%3F" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#chat"/></svg> Falar com o salão de teste</a>
+<small class="fine">Abre o WhatsApp. Você decide se quer enviar a mensagem.</small>
+</div></section>
+<section class="examples"><div class="wrap feature block">
+<div><h2>Como seria <em>no seu negócio?</em></h2>
+<p>Escolha um vídeo de 15 segundos e acompanhe a conversa do lado do cliente.</p>
+<div id="clips">
+<button aria-pressed="true">Barbearia <span>Corte entre um cliente e outro</span></button>
+<button aria-pressed="false">Manicure <span>Um pedido de pé e mão</span></button>
+<button aria-pressed="false">Sobrancelhas <span>Um horário pedido à noite</span></button>
+</div></div>
+<div class="film"><video id="movie" controls playsinline preload="none" poster="v4/barba.jpg" src="video-barbeiro.mp4" aria-label="Demonstração de barbearia"></video></div>
+</div></section>
+<section class="wrap block" id="planos">
+<h2>Quanto custa o Entre?</h2>
+<p class="intro">Todos os planos incluem a secretária no WhatsApp, a agenda no app, o link de agendamento, a lista de espera e o lembrete na véspera.</p>
+<div class="plans">
+<article><h3>Start</h3><div class="price">R$ 69<small>/mês</small></div>
+<b>150 conversas por mês</b><p>Para quem atende por conta própria e recebe cerca de 5 clientes por dia no WhatsApp.</p><button class="btn" data-plan="Start">Testar o Start</button></article>
+<article class="max"><h3>Max <span>Plano completo</span></h3><div class="price">R$ 149<small>/mês</small></div>
+<b>1.000 conversas por mês</b><p>Só no Max você recebe notificações no celular e o resumo do dia às 20h. O Eduardo, fundador do Entre, ajuda a configurar tudo por chamada.</p><button class="btn" data-plan="Max">Testar o Max</button></article>
+<article><h3>Pro</h3><div class="price">R$ 99<small>/mês</small></div>
+<b>600 conversas por mês</b><p>Para quem recebe mensagens ao longo do dia de cerca de 20 clientes diferentes.</p><button class="btn" data-plan="Pro">Testar o Pro</button></article>
+</div>
+<p class="fine">7 dias grátis em qualquer plano. Cada pessoa conta uma vez por dia, mesmo que mande várias mensagens.</p>
+</section>
+<section class="wrap block split faq" id="duvidas">
+<h2>Antes de começar</h2>
+<div>
+<details open><summary>Preciso de outro número?</summary><p>Sim. Hoje a secretária precisa de um número de WhatsApp só para ela. Seu número atual continua no seu celular.</p></details>
+<details><summary>Como começa o teste grátis?</summary><p>Crie sua conta com e-mail, confirme o endereço e configure os serviços e horários no app. Para atender clientes pelo WhatsApp, ainda será preciso conectar o número da secretária.</p></details>
+<details><summary>Posso assumir uma conversa?</summary><p>Sim. No app você lê o histórico e pode responder pessoalmente quando quiser. A secretária também pode chamar a equipe quando precisar de ajuda.</p></details>
+<details><summary>Funciona para outros tipos de negócio?</summary><p>Se você trabalha com hora marcada, pode cadastrar seus serviços, a duração e quem atende. Vale para barbearia, manicure, estúdio de sobrancelha e clínica de estética, por exemplo.</p></details>
+<details><summary>E se o horário que a cliente quer já estiver ocupado?</summary><p>A secretária consulta a agenda, oferece outros horários livres e pode colocar a cliente na lista de espera.</p></details>
+<details><summary>Posso cancelar quando quiser?</summary><p>Sim. Os planos são mensais, sem fidelidade. Você pode cancelar pelo app e usar o período que já pagou.</p></details>
+</div></section>
+<section class="dark end"><div class="wrap row"><h2>Vamos testar na sua agenda?</h2><button class="btn gold" data-plan="">Criar conta grátis <svg aria-hidden="true"><use href="#arrow"/></svg></button></div></section>
+</main>
+<footer><div class="wrap"><a class="brand" href="#"><img src="icon.svg" alt="">Entre</a><div class="row"><a href="https://useentre.com.br/termos.html">Termos de uso</a><a href="https://useentre.com.br/privacidade.html">Privacidade</a><a href="https://useentre.com.br/app/">Entrar</a></div></div></footer>
+<dialog aria-labelledby="title">
+<button class="close" aria-label="Fechar">×</button>
+<h2 id="title">Crie sua conta</h2>
+<p id="plan"></p>
+<form method="dialog">
+<div id="local" hidden><p>Prévia local com dados fictícios. Personalize a conversa e a agenda. O perfil fica neste navegador por 7 dias. Não conecta o WhatsApp nem cria uma conta no servidor.</p>
+<label>Nome do negócio <input name="loja" maxlength="48" placeholder="Studio Bela"></label>
+<label>Serviço principal<input name="servico" maxlength="32" placeholder="Ex. corte feminino"></label><label>Atividade<select name="ramo"><option>Salão</option><option>Barbearia</option><option>Manicure</option></select></label></div>
+<div id="live" hidden><label>E-mail<input type="email" name="email" autocomplete="email"></label>
+<label>Crie uma senha<input type="password" name="senha" autocomplete="new-password" minlength="10" maxlength="128"></label>
+<p>Use pelo menos 10 caracteres. Você vai confirmar seu e-mail e configurar sua agenda no app.</p></div>
+<p>O atendimento pelo WhatsApp exige um número próprio para a secretária.</p>
+<label class="agree"><input type="checkbox" required><span>Li e aceito os <a target="_blank" rel="noopener" href="https://useentre.com.br/termos.html">termos</a> e a <a target="_blank" rel="noopener" href="https://useentre.com.br/privacidade.html">política de privacidade</a>.</span></label>
+<button id="send" class="btn">Criar conta e testar</button>
+</form>
+<p role="status" id="result"></p>
+<a class="link login" href="https://useentre.com.br/app/">Já tenho conta. Entrar no app</a>
+</dialog>
+</body></html>
