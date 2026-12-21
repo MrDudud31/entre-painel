@@ -10,7 +10,7 @@
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="v4/site.css">
 <script>window.ENTRE_SIGNUP_READY=true;</script>
-<script defer src="v4/entre.js?v=20261221b"></script>
+<script defer src="v4/entre.js?v=20261221c"></script>
 </head>
 <body>
 <svg style="display:none" aria-hidden="true"><defs>
@@ -98,7 +98,7 @@
 <footer><div class="wrap"><a class="brand" href="#"><img src="icon.svg" alt="">Entre</a><div class="row"><a href="https://useentre.com.br/termos.html">Termos de uso</a><a href="https://useentre.com.br/privacidade.html">Privacidade</a><a href="https://useentre.com.br/app/">Entrar</a></div></div></footer>
 <dialog aria-labelledby="title">
 <button class="close" aria-label="Fechar">×</button>
-<h2 id="title">Crie sua conta</h2>
+<h2 id="title" tabindex="-1" style="outline:0">Crie sua conta</h2>
 <p id="plan"></p>
 <form method="dialog">
 <div id="local" hidden><p>Prévia local com dados fictícios. Personalize a conversa e a agenda. O perfil fica neste navegador por 7 dias. Não conecta o WhatsApp nem cria uma conta no servidor.</p>
@@ -111,6 +111,12 @@
 <label class="agree"><input type="checkbox" required><span>Li e aceito os <a target="_blank" rel="noopener" href="https://useentre.com.br/termos.html">termos</a> e a <a target="_blank" rel="noopener" href="https://useentre.com.br/privacidade.html">política de privacidade</a>.</span></label>
 <button id="send" class="btn">Criar conta e testar</button>
 </form>
+<div id="sent" hidden>
+<p>Mandamos um link para <b id="sentTo"></b>. Abra o e-mail no celular ou no computador e toque no link para entrar no app.</p>
+<p>Não chegou em 5 minutos? Olhe a caixa de spam.</p>
+<button id="again" type="button" class="btn">Mandar o e-mail de novo</button>
+<button id="other" type="button" class="link">Usar outro e-mail</button>
+</div>
 <p role="status" id="result"></p>
 <a class="link login" href="https://useentre.com.br/app/">Já tenho conta. Entrar no app</a>
 </dialog>

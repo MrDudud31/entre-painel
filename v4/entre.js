@@ -140,7 +140,22 @@ all('[data-plan]').forEach(b=>b.onclick=()=>{
  result.textContent='';dialog.showModal();
 });
 $('.close').onclick=()=>dialog.close();
-dialog.onclose=()=>form.reset();
+let client,sentTo='';
+// Conta criada: troca o formulário por um aviso grande. Só o texto embaixo parecia erro (21/12).
+function showSent(email){
+ sentTo=email||'';$('#sentTo').textContent=sentTo;
+ $('#title').textContent=sentTo?'Conta criada. Falta confirmar seu e-mail':'Crie sua conta';
+ form.hidden=$('#plan').hidden=!!sentTo;$('#sent').hidden=!sentTo;
+ result.textContent='';if(sentTo)$('#title').focus();
+}
+$('#other').onclick=()=>{showSent('');f.email.focus()};
+$('#again').onclick=async e=>{
+ const btn=e.currentTarget;btn.disabled=true;result.textContent='Mandando…';
+ const {error}=await client.auth.resend({type:'signup',email:sentTo,options:{emailRedirectTo:location.origin+'/app/'}}).catch(error=>({error}));
+ result.textContent=!error?'Mandamos de novo. Olhe também a caixa de spam.':error.status===429?'Espere um minuto para pedir outro e-mail.':'Não conseguimos mandar agora. Tente de novo em instantes.';
+ btn.disabled=false;
+};
+dialog.onclose=()=>{form.reset();showSent('')};
 function loadScript(src){
  return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=reject;document.head.append(s)});
 }
@@ -160,12 +175,15 @@ form.onsubmit=async e=>{
   if(!window.ENTRE_CONFIG)await loadScript('/config.js');
   if(!window.supabase)await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js');
   const {url,key}=window.ENTRE_CONFIG;
-  const client=window.supabase.createClient(url,key);
-  const {data,error}=await client.auth.signUp({email:f.email.value.trim(),password:f.senha.value,options:{emailRedirectTo:location.origin+'/app/',data:{requested_plan:plan.toLowerCase()||null}}});
+  client??=window.supabase.createClient(url,key);
+  const email=f.email.value.trim();
+  const {data,error}=await client.auth.signUp({email,password:f.senha.value,options:{emailRedirectTo:location.origin+'/app/',data:{requested_plan:plan.toLowerCase()||null}}});
   f.senha.value='';
   if(error)throw error;
   if(data.session){location.assign('/app/');return}
-  form.reset();result.textContent='Confira o e-mail para confirmar a conta. Se já tiver cadastro, entre pelo app.';
+  // E-mail que já tem conta: o Supabase responde sem erro, mas com identities vazio.
+  if(data.user?.identities?.length===0){result.textContent='Esse e-mail já tem conta no Entre. Toque em "Já tenho conta" para entrar.';return}
+  form.reset();showSent(email);
  }catch(err){result.textContent=err?.code==='weak_password'?'A senha precisa ter letra maiúscula, letra minúscula e número. Crie outra e tente de novo.':'Não conseguimos concluir o cadastro. Confira os dados ou tente entrar pelo app.'}
  finally{send.disabled=false}
 };
