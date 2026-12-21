@@ -166,6 +166,6 @@ form.onsubmit=async e=>{
   if(error)throw error;
   if(data.session){location.assign('/app/');return}
   form.reset();result.textContent='Confira o e-mail para confirmar a conta. Se já tiver cadastro, entre pelo app.';
- }catch{result.textContent='Não conseguimos concluir o cadastro. Confira os dados ou tente entrar pelo app.'}
+ }catch(err){result.textContent=err?.code==='weak_password'?'A senha precisa ter letra maiúscula, letra minúscula e número. Crie outra e tente de novo.':'Não conseguimos concluir o cadastro. Confira os dados ou tente entrar pelo app.'}
  finally{send.disabled=false}
 };
