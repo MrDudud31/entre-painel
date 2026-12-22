@@ -41,7 +41,7 @@
       <li>os agendamentos: serviço, dia, horário, profissional, observação e a situação (pedido, confirmado, cancelado, atendido, faltou);</li>
       <li>a lista de espera, se você entrar nela;</li>
       <li>no link de agendamento, um código embaralhado do endereço de internet (IP) de quem abre a página, que muda a cada hora, para barrar robôs. Não guardamos o IP;</li>
-      <li>se você aceitou receber avisos pelo WhatsApp (a caixinha do link de agendamento) e quando aceitou;</li>
+      <li>se você aceitou receber avisos pelo WhatsApp (a caixinha do link de agendamento) ou pediu para parar, e quando;</li>
       <li>anotações e data de aniversário, se o negócio cadastrar.</li>
     </ul>
     <p><b>Se o negócio conectar ao Entre o WhatsApp Business que já usa no celular:</b></p>
@@ -52,9 +52,9 @@
     </ul>
     <p>O WhatsApp também nos envia mensagens antigas, mensagens mandadas pelo celular e contatos de quem não é cliente, como família e amigos. Descartamos esse conteúdo ao receber, sem guardar texto, nome nem telefone. Quando o negócio escreve para alguém que não é cliente, guardamos por algumas horas um código embaralhado desse contato, só para a secretária não responder no lugar do dono.</p>
     <p>Se essa pessoa escrever para o número do negócio, a mensagem entra no Entre como a de qualquer cliente e a secretária pode responder. O negócio pode desligar a secretária para ela.</p>
-    <p><b>De quem usa o app:</b> e-mail de login, nome, dados do negócio (nome, endereço, serviços, preços, horários, equipe) e o registro de uso da secretária (quantas conversas e quanto da inteligência artificial foi usado). Também o número de WhatsApp conectado e a permissão que a Meta dá ao Entre para enviar e receber mensagens por ele, e um código gerado a partir do e-mail e do número que já usaram o teste grátis, para o teste não se repetir.</p>
+    <p><b>De quem usa o app:</b> e-mail de login, nome, dados do negócio (nome, endereço, serviços, preços, horários, equipe) e o registro de uso da secretária (quantas conversas e quanto da inteligência artificial foi usado). Também o número de WhatsApp conectado e a permissão que a Meta dá ao Entre para enviar e receber mensagens por ele, e um código gerado a partir do e-mail e do número que já usaram o teste grátis, para o teste não se repetir. Se você ligar a notificação no celular, guardamos também o endereço desse aparelho para entregar os avisos.</p>
     <p>Não pedimos documentos, dados de saúde, dados bancários nem de cartão pela conversa. Se uma foto parecer um comprovante ou documento, a secretária não lê os valores e chama a equipe.</p>
-    <p>No seu celular, o app guarda só preferências (claro ou escuro, som ao tocar). Não usamos cookies de propaganda.</p>
+    <p>No seu celular, o app guarda a sua entrada (para não pedir a senha toda vez), as preferências (claro ou escuro, som ao tocar) e o que você já marcou como lembrado. A página de agendamento guarda o seu nome e o seu WhatsApp, para você não digitar de novo na próxima vez. Não usamos cookies de propaganda.</p>
   </section>
 
   <section id="para-que">
@@ -81,6 +81,7 @@
       <li><b>Anthropic</b>, empresa da inteligência artificial que escreve as respostas da secretária. Ela recebe a conversa e os dados necessários para responder (por exemplo, os horários livres), e não usa esses dados para treinar a inteligência artificial.</li>
       <li><b>Mercado Pago</b>, que cobra a assinatura do negócio. Recebe o e-mail de quem paga e o plano escolhido. O cartão é digitado na página dele, e o Entre não vê o número.</li>
       <li><b>Brevo</b>, que entrega os e-mails da conta (confirmar o cadastro e trocar a senha). Recebe o e-mail de quem usa o app.</li>
+      <li><b>Apple, Google</b> ou a empresa do seu navegador, que entregam a notificação no celular de quem liga os avisos no app. O texto vai criptografado, e eles não conseguem ler.</li>
       <li><b>Supabase</b>, onde ficam o banco de dados e o login.</li>
       <li><b>GitHub</b>, que hospeda o site e o app (não recebe dados de clientes).</li>
     </ul>
@@ -101,7 +102,7 @@
 
   <section id="direitos">
     <h2>6. Seus direitos (LGPD)</h2>
-    <p>Você pode pedir para ver, corrigir, levar ou apagar seus dados, parar de receber avisos ou parar de falar com a secretária virtual. Peça na própria conversa do WhatsApp (a equipe do negócio é avisada) ou escreva para o contato abaixo. Respondemos em até 15 dias.</p>
+    <p>Você pode pedir para ver, corrigir, levar ou apagar seus dados, parar de receber avisos ou parar de falar com a secretária virtual. Peça na própria conversa do WhatsApp (a equipe do negócio é avisada) ou escreva para o contato abaixo. Respondemos em até 15 dias. Ao apagar, somem o nome, o telefone, as anotações e a conversa; os atendimentos já feitos continuam no caixa do negócio, sem o seu nome.</p>
   </section>
 
   <section id="seguranca">

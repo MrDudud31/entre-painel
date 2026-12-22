@@ -341,9 +341,11 @@
   function toast(msg, kind = '') {
     const t = $('#toast');
     t.textContent = msg;
+    // Com uma janela aberta (<dialog>), a mensagem ficava ATRÁS dela e ninguém lia o motivo da recusa. Popover fica por cima de tudo.
+    if (t.showPopover) { t.popover = 'manual'; if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); }
     t.className = 'toast show ' + kind;
     clearTimeout(toast.t);
-    toast.t = setTimeout(() => { t.className = 'toast'; }, 4500);
+    toast.t = setTimeout(() => { t.className = 'toast'; if (t.showPopover && t.matches(':popover-open')) t.hidePopover(); }, 4500);
   }
 
   // Janela de baixo (formulários e detalhes)
@@ -732,7 +734,7 @@
     const s = billState(b);
     const email = b.mp_payer_email || S.session?.user?.email || '';
     const cards = Object.entries(PLAN_INFO).map(([k, p]) => `<label class="plan-opt"><input type="radio" name="plano" value="${k}" ${k === cur ? 'checked' : ''}>
-      <span class="po-in"><span class="po-top"><b>${esc(p.name)}</b>${k === 'pro' ? '<em>mais escolhido</em>' : ''}</span>
+      <span class="po-in"><span class="po-top"><b>${esc(p.name)}</b>${k === 'pro' ? '<em>recomendado</em>' : ''}</span>
       <span class="po-price">${esc(money(p.cents))} <small>/mês</small></span><small>${esc(p.sub)}</small></span></label>`).join('');
     const form = sheet(hasCard ? 'Trocar de plano' : 'Escolha seu plano', `<p class="muted">Start e Pro mudam só o número de conversas. O Max também tem o resumo do dia, os avisos no celular e a ajuda do Eduardo.</p>
       <div class="plan-list" role="radiogroup" aria-label="Planos">${cards}</div>
@@ -2590,6 +2592,7 @@
         <label>Você já tem esse número?<select name="chip">${opt('1', 'Já tenho', !a || a.chip)}${opt('0', 'Ainda vou comprar o chip', a && !a.chip)}</select></label>
         <label>Quando a equipe pode chamar você?<select name="quando">${opt('', 'Em qualquer horário', !a?.when)}${opt('manha', 'De manhã', a?.when === 'manha')}${opt('tarde', 'À tarde', a?.when === 'tarde')}${opt('noite', 'À noite', a?.when === 'noite')}</select></label>
         <label>Seu WhatsApp, para a equipe chamar<input name="tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="(11) 91234-5678" required value="${esc(phoneText(b.owner_whatsapp))}"></label>
+        <p class="hint">Os avisos do Entre também vão para este número.</p>
         <p class="hint">Se o chip for novo, não instale o WhatsApp nele. A equipe Entre conecta com você em uns 15 minutos, pelo celular.</p>${gratis}
         <button type="submit" class="btn primary block">Pedir para conectar</button>
       </form>`;
@@ -3120,6 +3123,20 @@
   }
   const staffFor = (serviceId) => S.links.filter((l) => l.service_id === serviceId).map((l) => l.staff_id).filter((sid) => S.staff.some((p) => p.id === sid && p.active));
 
+  /** Vários serviços num horário só (22/12: pelo link e pela secretária já dava). Mesma conta de combo() em agendar/index.ts. */
+  const MAX_SVCS = 4;
+  function joinServices(list) {
+    list = [...new Set(list)].slice(0, MAX_SVCS);
+    if (list.length < 2) return { ...list[0], ids: list.map((s) => s.id), more: {} };
+    const label = list.map((s) => s.name).join(' + ').slice(0, 200), ids = list.map((s) => s.id);
+    return {
+      id: ids[0], ids, name: label, more: { extra_service_ids: ids.slice(1), service_label: label },
+      duration_min: list.reduce((a, s) => a + s.duration_min, 0),
+      price_cents: list.every((s) => s.price_cents != null) ? list.reduce((a, s) => a + s.price_cents, 0) : null, // um "sob avaliação" deixa o total sob avaliação
+    };
+  }
+  const staffForAll = (ids) => ids.map(staffFor).reduce((a, x) => a.filter((id) => x.includes(id)));
+
   function newBooking(date, pre = {}) {
     const act = S.services.filter((s) => s.active);
     if (!act.length) { toast('Ative pelo menos um serviço em Ajustes primeiro.', 'warn'); return go('ajustes', { open: 'servicos' }); }
@@ -3127,6 +3144,9 @@
     if (!pre.service_id && pre.staff_id) pre = { ...pre, service_id: act.find((s) => staffFor(s.id).includes(pre.staff_id))?.id };
     const form = sheet('Marcar horário', `
       <label>Serviço<select name="service">${act.map((s) => `<option value="${s.id}" ${s.id === pre.service_id ? 'selected' : ''}>${esc(s.name)} · ${s.duration_min} min · ${esc(brl(s.price_cents))}</option>`).join('')}</select></label>
+      <div id="moreSvc"></div>
+      ${act.length > 1 ? '<p><button type="button" class="link-btn" id="joinSvc">+ Outro serviço no mesmo horário</button></p>' : ''}
+      <p class="hint" id="svcTotal" hidden></p>
       <label>Com quem<select name="staff"></select></label>
       <label>Dia<input type="date" name="date" value="${date}" required></label>
       <label>Horário<select name="slot"></select></label>
@@ -3138,16 +3158,16 @@
       <label>Nome<input name="name" required maxlength="80" value="${esc(pre.name || '')}"></label>
       <label>WhatsApp (opcional)<input name="phone" inputmode="tel" placeholder="(11) 91234-5678" value="${esc(pre.phone ? phoneText(pre.phone) : '')}"></label>
       <label>Observação (opcional)<input name="note" maxlength="200"></label>`, { submitText: 'Marcar', onSubmit: async (f) => {
-      const svc = S.services.find((s) => s.id === f.get('service'));
+      const svc = chosen();
       const chosenStaff = f.get('staff') || null;
       const day = String(f.get('date'));
       let time, staffId;
       if (f.get('slot') === 'outro') {
         time = String(f.get('time') || '');
         if (!/^\d{2}:\d{2}$/.test(time)) throw new Error('Escolha o horário do encaixe.');
-        staffId = chosenStaff || staffFor(svc.id)[0] || null;
+        staffId = chosenStaff || staffForAll(svc.ids)[0] || null;
         // Sem profissional, o horário travaria a agenda de todo mundo (vira um bloqueio geral).
-        if (!staffId) throw new Error('Ninguém está marcado para fazer esse serviço. Ajuste em Ajustes › Serviços.');
+        if (!staffId) throw new Error(svc.ids.length > 1 ? NO_ONE : 'Ninguém está marcado para fazer esse serviço. Ajuste em Ajustes › Serviços.');
       } else {
         const slot = form._slots.find((s) => s.time === f.get('slot'));
         if (!slot) throw new Error('Escolha um horário.');
@@ -3161,7 +3181,7 @@
       must(await sb.from('bookings').insert({
         business_id: S.biz.id, client_id: clientId, service_id: svc.id, staff_id: staffId,
         starts_at: starts.toISOString(), ends_at: ends.toISOString(), status: 'confirmed',
-        client_name: name, price_cents: svc.price_cents, note: String(f.get('note') || '').trim(), created_by: 'owner',
+        client_name: name, price_cents: svc.price_cents, note: String(f.get('note') || '').trim(), created_by: 'owner', ...svc.more,
       }));
       if (pre.waitId) await sb.from('waitlist').update({ status: 'done' }).eq('id', pre.waitId); // saiu da lista de espera
       S.ins = null;
@@ -3179,7 +3199,7 @@
           const r = await sb.from('bookings').insert({
             business_id: S.biz.id, client_id: clientId, service_id: svc.id, staff_id: staffId,
             starts_at: s.toISOString(), ends_at: e.toISOString(), status: 'confirmed',
-            client_name: name, price_cents: svc.price_cents, note: String(f.get('note') || '').trim(), created_by: 'owner',
+            client_name: name, price_cents: svc.price_cents, note: String(f.get('note') || '').trim(), created_by: 'owner', ...svc.more,
           });
           if (r.error) skipped.push(d); else made.push(d);
         }
@@ -3193,12 +3213,16 @@
       go('agenda', { quiet: true });
     } });
 
+    const NO_ONE = 'Ninguém faz todos esses serviços. Marque um horário para cada um.';
+    const chosen = () => joinServices([form.service.value, ...$$('[data-svc]', form).map((x) => x.value)].map((id) => act.find((s) => s.id === id)).filter(Boolean));
     form._slots = [];
     let fillSeq = 0;
     const fill = async () => {
       const seq = ++fillSeq; // se a pessoa trocar de dia/serviço rápido, só a última consulta vale
-      const svc = S.services.find((s) => s.id === form.service.value);
-      const ids = staffFor(svc.id);
+      const svc = chosen(), many = svc.ids.length > 1;
+      const ids = staffForAll(svc.ids);
+      $('#svcTotal', form).hidden = !many;
+      $('#svcTotal', form).textContent = many ? `Junto: ${svc.duration_min} min · ${brl(svc.price_cents)}` : '';
       const prevStaff = form.staff.value || form._preStaff;
       form._preStaff = null;
       form.staff.innerHTML = `<option value="">Qualquer pessoa disponível</option>` + ids.map((sid) => `<option value="${sid}">${esc(staffName(sid))}</option>`).join('');
@@ -3216,7 +3240,7 @@
       });
       form._slots = slots;
       form.slot.innerHTML = slots.map((s) => `<option value="${s.time}">${s.time}${form.staff.value ? '' : ' · ' + esc(s.staffIds.map(staffName).join(', '))}</option>`).join('') + '<option value="outro">Outro horário (encaixe)…</option>';
-      hint.textContent = !ids.length ? 'Ninguém está marcado para fazer esse serviço (Ajustes › Serviços).' : slots.length ? `${slots.length} horário${slots.length > 1 ? 's' : ''} livre${slots.length > 1 ? 's' : ''}.` : 'Sem horário livre neste dia. Use "encaixe" se quiser marcar assim mesmo.';
+      hint.textContent = !ids.length ? many ? NO_ONE : 'Ninguém está marcado para fazer esse serviço (Ajustes › Serviços).' : slots.length ? `${slots.length} horário${slots.length > 1 ? 's' : ''} livre${slots.length > 1 ? 's' : ''}.` : 'Sem horário livre neste dia. Use "encaixe" se quiser marcar assim mesmo.';
       if (!slots.length) form.slot.value = 'outro';
       else if (form._preTime && slots.some((s) => s.time === form._preTime)) form.slot.value = form._preTime;
       form._preTime = null;
@@ -3227,6 +3251,15 @@
     form._preTime = pre.time || null;
     form.service.onchange = fill; form.staff.onchange = fill; form.date.onchange = fill;
     form.slot.onchange = () => { $('.other-time', form).hidden = form.slot.value !== 'outro'; };
+    $('#joinSvc', form)?.addEventListener('click', () => {
+      const usados = chosen().ids, box = $('#moreSvc', form);
+      const l = document.createElement('label');
+      l.innerHTML = `Mais um serviço<select data-svc><option value="">Escolha (ou deixe vazio)</option>${act.filter((s) => !usados.includes(s.id)).map((s) => `<option value="${s.id}">${esc(s.name)} · ${s.duration_min} min · ${esc(brl(s.price_cents))}</option>`).join('')}</select>`;
+      box.append(l);
+      $('#joinSvc', form).hidden = box.children.length >= Math.min(MAX_SVCS, act.length) - 1;
+      $('select', l).onchange = fill;
+      $('select', l).focus();
+    });
     form.repeat.onchange = () => { $('.rep-times', form).hidden = form.repeat.value === '0'; };
     $('#toWait', form).onclick = () => openWaitAdd({
       service_id: form.service.value, staff_id: form.staff.value || null, day: form.date.value,
@@ -3660,7 +3693,8 @@
       </dl>
       ${conv ? '<button type="button" class="btn ghost block" id="openConv">Abrir conversa</button>' : ''}
       <h4>Histórico</h4>
-      ${hist.length ? `<div class="list">${hist.map((b) => bookingRow(b, { showDay: true })).join('')}</div>` : '<p class="muted">Nenhum agendamento ainda.</p>'}`,
+      ${hist.length ? `<div class="list">${hist.map((b) => bookingRow(b, { showDay: true })).join('')}</div>` : '<p class="muted">Nenhum agendamento ainda.</p>'}
+      ${S.biz.owner_id === S.session?.user?.id ? '<p><button type="button" class="link-btn" id="cliDel">Apagar os dados desta pessoa</button></p>' : ''}`,
     { submitText: 'Salvar', onSubmit: async (f) => {
       const d = Number(f.get('bd')) || 0, m = Number(f.get('bm')) || 0;
       if (!!d !== !!m) throw new Error('Para o aniversário, escolha o dia e o mês (ou deixe os dois vazios).');
@@ -3671,7 +3705,25 @@
       go(S.tab, { quiet: true, keepScroll: true });
     } });
     $('#openConv', form)?.addEventListener('click', () => { closeSheet(); S.conv = conv.id; go('conversas'); });
+    $('#cliDel', form)?.addEventListener('click', () => eraseClient(c));
     bindBookingRows(form);
+  }
+
+  /** A pessoa pediu para apagar os dados dela (LGPD). Só o dono; a regra está no banco (apagar_cliente). */
+  function eraseClient(c) {
+    const nome = firstName(c.name);
+    const form = sheet(`Apagar os dados ${nome ? 'de ' + nome : 'desta pessoa'}?`, `<p>Use quando a pessoa pedir. <b>Não dá para desfazer.</b></p>
+      <p>Somem o nome, o WhatsApp, o aniversário, as anotações e a conversa inteira.</p>
+      <p>Os atendimentos que já passaram continuam no caixa, sem o nome.</p>
+      <button type="button" class="btn ghost block" id="cliKeep">Voltar</button>`,
+    { submitText: 'Apagar de vez', onSubmit: async () => {
+      must(await sb.rpc('apagar_cliente', { p_cliente: c.id }));
+      S.clientCache = null; S.ins = null;
+      toast('Dados apagados.', 'ok');
+      go(S.tab, { quiet: true });
+    } });
+    $('[type=submit]', form).className = 'btn danger block';
+    $('#cliKeep', form).onclick = () => openClient(c.id).catch(fatal);
   }
 
   // ------------------------------------------------------------------ Ajustes

@@ -687,6 +687,7 @@ dialog#sheet::backdrop { background: rgba(20, 12, 16, .45); }
   max-width: min(92vw, 480px); padding: .75rem 1rem; border-radius: 12px; background: var(--ink); color: var(--bg);
   font-size: .92rem; font-weight: 500; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 50;
 }
+.toast[popover] { top: auto; right: auto; margin: 0; border: 0; height: auto; overflow: visible; } /* tira o estilo que o navegador põe em popover */
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.ok { background: var(--ok); color: #fff; }
 .toast.warn { background: var(--warn); color: #fff; }

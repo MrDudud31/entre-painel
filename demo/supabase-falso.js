@@ -231,7 +231,13 @@
           async resetPasswordForEmail() { return { data: {}, error: null }; },
         },
         from: (t) => new Query(t),
-        rpc: async () => ({ data: null, error: null }),
+        rpc: async (name, a) => {
+          if (name === 'apagar_cliente') {
+            db.bookings.filter((b) => b.client_id === a.p_cliente).forEach((b) => Object.assign(b, { client_id: null, client_name: 'Cliente apagado', note: '' }));
+            for (const t of ['clients', 'conversations', 'waitlist']) db[t] = db[t].filter((r) => (t === 'clients' ? r.id : r.client_id) !== a.p_cliente);
+          }
+          return { data: null, error: null };
+        },
         storage: {
           from() {
             return {
