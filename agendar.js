@@ -110,15 +110,26 @@
 
   async function boot() {
     if (!API) return fatal('Não consegui carregar a página. Tente de novo.');
-    if (!SLUG) return fatal('Este link está incompleto. Peça o link certo para o estabelecimento.');
-    try { S.info = await api({ n: SLUG }); } catch (e) {
-      return e.status === 404 ? fatal('Este link de agendamento não existe ou foi desligado pelo estabelecimento.') : fatal(e.message);
+    if (!SLUG && !TOKEN) return fatal('Este link está incompleto. Peça o link certo para o estabelecimento.');
+    let erro = null;
+    if (TOKEN) { // "meu horário" vem antes do negócio: vale também com o link desligado ou com outro endereço
+      try {
+        const r = await api({ n: SLUG, b: TOKEN });
+        S.mine = r.agendamento; S.link = r.link;
+        if (r.negocio) S.info = { negocio: r.negocio, servicos: [], profissionais: [] };
+      } catch (e) {
+        if (e.status !== 404) return fatal(e.message); // falha de momento: não dizer que o link foi desligado
+        erro = e;
+      }
+    }
+    if (!S.info) {
+      try { S.info = await api({ n: SLUG }); } catch (e) {
+        return e.status === 404 ? fatal('Este link de agendamento não existe ou foi desligado pelo estabelecimento.') : fatal(e.message);
+      }
     }
     document.title = `Agendar · ${S.info.negocio.nome}`;
-    if (TOKEN) {
-      try { S.mine = (await api({ n: SLUG, b: TOKEN })).agendamento; } catch (e) { toast(e.message, 'bad'); }
-      if (S.mine) return renderMine();
-    }
+    if (S.mine) return renderMine();
+    if (erro) toast(erro.message, 'bad');
     render();
   }
 
@@ -430,14 +441,15 @@
   // ---- "Meu horário": aberto pelo link secreto (ver e cancelar)
   function renderMine() {
     const m = S.mine, n = S.info.negocio;
+    const novo = S.link === undefined ? SLUG : S.link; // endereço de agora; null = o dono desligou o link
     const label = { aguardando: 'Aguardando confirmação', confirmado: 'Confirmado', cancelado: 'Cancelado', encerrado: 'Já passou' }[m.situacao] || m.situacao;
     show(endPage(`<h2>Seu horário</h2>${ticket(m.servico, m.com || '', m.data, m.hora)}
         <p><span class="chip ${m.situacao === 'confirmado' ? 'ok' : m.situacao === 'cancelado' ? 'muted' : 'warn'}">${esc(label)}</span></p>
         ${m.pode_cancelar ? calendarLinks(`${m.servico} · ${n.nome}`, m.inicio, m.fim, n.endereco) : ''}
-        <button type="button" class="ag2-go" id="mineNew">Marcar ${m.situacao === 'cancelado' ? 'outro' : 'mais um'} horário</button>
+        ${novo ? `<button type="button" class="ag2-go" id="mineNew">Marcar ${m.situacao === 'cancelado' ? 'outro' : 'mais um'} horário</button>` : ''}
         ${n.whatsapp ? `<a class="ag2-go ghost" target="_blank" rel="noopener" href="https://wa.me/${esc(n.whatsapp)}">Falar no WhatsApp</a>` : ''}
         ${m.pode_cancelar ? '<button type="button" class="ag2-cancel" id="mineCancel">Cancelar este horário</button>' : ''}`, false));
-    $('#mineNew').onclick = () => { S.mine = null; S.step = 'home'; history.replaceState(null, '', `${location.pathname}?n=${encodeURIComponent(SLUG)}`); render(); window.scrollTo(0, 0); };
+    if (novo) $('#mineNew').onclick = () => { location.href = `${location.pathname}?n=${encodeURIComponent(novo)}`; };
     const c = $('#mineCancel');
     if (c) c.onclick = async () => {
       if (!confirm('Cancelar este horário? Ele fica livre para outra pessoa.')) return;
@@ -454,7 +466,7 @@
     const msg = `Oi! Acabei de ${ok ? 'marcar' : 'pedir'} um horário pelo link: ${d.servico}${d.com ? ' com ' + d.com : ''}, ${dayLong(d.data)} às ${d.hora}. Meu nome é ${d.nome}.`;
     show(endPage(`<span class="ag2-ok">${CHECK}</span>
         <h2>${ok ? 'Horário marcado!' : 'Pedido enviado!'}</h2>
-        <p class="ag2-lead">${ok ? 'Está tudo certo. Até lá!' : chega ? `Agora é só esperar: a confirmação de ${esc(n.nome)} chega pelo WhatsApp.` : `${esc(n.nome)} ainda vai confirmar. Veja a resposta no link do seu horário, aqui embaixo.`}</p>
+        <p class="ag2-lead">${ok ? 'Está tudo certo. Até lá!' : chega ? `Agora é só esperar: a confirmação de ${esc(n.nome)} chega pelo WhatsApp.` : `${esc(n.nome)} ainda vai confirmar.${d.token ? ' Veja a resposta no link do seu horário, aqui embaixo.' : ''}`}</p>
         ${ticket(d.servico, d.com, d.data, d.hora)}
         ${n.whatsapp ? `<a class="ag2-go" target="_blank" rel="noopener" href="https://wa.me/${esc(n.whatsapp)}?text=${encodeURIComponent(msg + (d.token ? '\nMeu horário: ' + mineUrl(d.token) : ''))}">Mandar um oi no WhatsApp</a>
           <p class="ag2-fine">Mandando um oi, a confirmação chega certinho no seu WhatsApp.</p>` : ''}
