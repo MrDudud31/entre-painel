@@ -244,7 +244,7 @@
   // Horário com mais de um serviço (marcado pelo link, 26/11): o nome junto ("Corte + Barba") vem em service_label.
   const bkSvc = (b) => b.service_label || svcName(b.service_id);
   const staffName = (id) => S.staff.find((p) => p.id === id)?.name || '';
-  const BOOK_SEL = 'id, starts_at, ends_at, status, client_name, client_id, price_cents, paid_cents, paid_method, paid_at, note, created_by, service_id, service_label, staff_id, reminded_at, clients(name, phone, username)';
+  const BOOK_SEL = 'id, starts_at, ends_at, status, client_name, client_id, price_cents, paid_cents, paid_method, paid_at, note, created_by, service_id, service_label, extra_service_ids, staff_id, reminded_at, clients(name, phone, username)';
   // Caixa: forma de pagamento e valor de verdade do atendimento (o recebido, se já recebeu; senão o preço)
   const PAY = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', outro: 'Outro' };
   const charged = (b) => (b.paid_at ? b.paid_cents || 0 : b.price_cents || 0);
@@ -2184,14 +2184,74 @@
   function tellByHand(b, status, depois, aviso = '') {
     const outro = aviso && !/24 h|não está conectado/.test(aviso); // conexão vencida, número sem WhatsApp…: mostra o motivo de verdade
     const p = partsOf(b.starts_at), quando = `${bkSvc(b) ? bkSvc(b) + ', ' : ''}${dayWords(p.date)} às ${p.time}`, nome = b.client_name || b.clients?.name;
-    const msg = status === 'confirmed' ? `${hi(nome)} Seu horário está confirmado: ${quando}. Se precisar remarcar, é só responder aqui. Até lá!`
+    const msg = status === 'mudou' ? `${hi(nome)} Seu horário mudou para: ${quando}. Se não puder, é só responder aqui.`
+      : status !== 'cancelled' ? `${hi(nome)} Seu horário está confirmado: ${quando}. Se precisar remarcar, é só responder aqui. Até lá!`
       : `${hi(nome)} Não vai dar para manter o seu horário: ${quando}. Quer escolher outro?${linkOn() ? `\nDá para marcar por aqui: ${bookingUrl(S.biz.booking_slug)}` : ''}`;
-    const form = sheet(status === 'confirmed' ? 'Confirmado. Falta avisar' : 'Cancelado. Falta avisar', `<p><b>${esc(firstName(nome) || 'A pessoa')}</b> ainda não sabe. ${outro ? esc(aviso) : waState() === 'connected' ? 'O WhatsApp só deixa a secretária escrever para quem mandou mensagem nas últimas 24 horas.' : 'O WhatsApp do negócio não está conectado, então a secretária não consegue avisar.'}</p>
+    const form = sheet(`${{ confirmed: 'Confirmado', mudou: 'Horário mudado', marcado: 'Marcado' }[status] || 'Cancelado'}. Falta avisar`, `<p><b>${esc(firstName(nome) || 'A pessoa')}</b> ainda não sabe. ${outro ? esc(aviso) : waState() === 'connected' ? 'O WhatsApp só deixa a secretária escrever para quem mandou mensagem nas últimas 24 horas.' : 'O WhatsApp do negócio não está conectado, então a secretária não consegue avisar.'}</p>
       <a class="btn primary block" id="tellWa" target="_blank" rel="noopener" href="${waLink(b.clients.phone, msg)}">Avisar pelo meu WhatsApp</a>
       <p class="hint">Abre o seu WhatsApp com a mensagem já escrita.</p>`);
     $('#tellWa', form).addEventListener('click', () => setTimeout(closeSheet, 300));
     const d = $('#sheet'), fechou = () => { if (d.open) return; d.removeEventListener('close', fechou); depois(); }; // o "fechou" da janela anterior pode chegar atrasado
     d.addEventListener('close', fechou);
+  }
+
+  /** Avisa a pessoa de um horário que o dono marcou ('marcado') ou mudou ('mudou'). Se a secretária não conseguir, oferece o WhatsApp do dono. */
+  async function tellClient(b, kind, depois = () => {}) {
+    const { data, error } = await sb.functions.invoke('enviar', { body: { agendamento_id: b.id, avisar: kind } });
+    if (data?.avisada) { toast('A pessoa foi avisada no WhatsApp ✅', 'ok'); return depois(); }
+    if (b.clients?.phone) return tellByHand(b, kind, depois, error ? 'Não consegui avisar agora.' : data?.aviso);
+    toast('A pessoa NÃO foi avisada pelo WhatsApp.', 'warn'); depois();
+  }
+
+  /** Mudar dia, hora ou profissional de um horário que ainda não passou. Antes só dava para cancelar e marcar de novo. */
+  function moveBooking(b) {
+    const p = partsOf(b.starts_at), dur = (new Date(b.ends_at) - new Date(b.starts_at)) / MIN;
+    const svcs = [b.service_id, ...(b.extra_service_ids || [])].filter(Boolean);
+    const who = svcs.length ? staffForAll(svcs) : S.staff.filter((x) => x.active).map((x) => x.id);
+    if (b.staff_id && !who.includes(b.staff_id)) who.unshift(b.staff_id); // já estava com essa pessoa: continua valendo
+    const avisa = b.status === 'confirmed' && b.client_id;
+    const form = sheet('Mudar horário', `<p><b>${esc(bookingName(b))}</b><br>${bkSvc(b) ? esc(bkSvc(b)) + ' · ' : ''}${esc(whenLabel(b.starts_at))}</p>
+      <label>Com quem<select name="staff">${who.map((id) => `<option value="${id}" ${id === b.staff_id ? 'selected' : ''}>${esc(staffName(id))}</option>`).join('')}</select></label>
+      <label>Dia<input type="date" name="date" value="${p.date}" min="${today()}" required></label>
+      <label>Horário<select name="slot"></select></label>
+      <label class="other-time" hidden>Outro horário (encaixe)<input type="time" name="time" step="300"></label>
+      <p class="hint" id="slotHint"></p>
+      ${avisa ? '<label class="switch"><input type="checkbox" name="avisar" checked><span>Avisar a pessoa no WhatsApp</span></label>' : ''}`,
+    { submitText: 'Mudar', onSubmit: async (f) => {
+      const day = String(f.get('date')), time = f.get('slot') === 'outro' ? String(f.get('time') || '') : String(f.get('slot') || ''), staffId = f.get('staff') || null;
+      if (!/^\d{2}:\d{2}$/.test(time)) throw new Error('Escolha o horário.');
+      const starts = localToUtc(day, time, tz()), ends = new Date(starts.getTime() + dur * MIN);
+      if (starts.getTime() === new Date(b.starts_at).getTime() && staffId === b.staff_id) throw new Error('Escolha outro dia, horário ou profissional.');
+      if (starts < new Date()) throw new Error('Esse horário já passou.');
+      // O lembrete da véspera vale de novo para o horário novo. Só muda se ninguém mudou ou cancelou enquanto a tela estava aberta.
+      const novo = { starts_at: starts.toISOString(), ends_at: ends.toISOString(), staff_id: staffId, reminded_at: null, reminder_message_id: null };
+      const ok = must(await sb.from('bookings').update(novo).eq('id', b.id).eq('starts_at', b.starts_at).in('status', ['pending', 'confirmed']).select('id'));
+      if (!ok.length) throw new Error('Esse horário acabou de ser alterado. Feche e abra de novo.');
+      store.set('lembrados', JSON.stringify([...sentGet('lembrados')].filter((x) => x !== b.id)));
+      S.ins = null; S.day = day;
+      closeSheet();
+      toast(b.status === 'pending' ? 'Horário mudado. Falta confirmar.' : 'Horário mudado ✅', 'ok');
+      go(S.tab, { quiet: true, keepScroll: true });
+      const vaga = () => offerWaitlist(b); // o horário antigo ficou livre
+      if (f.get('avisar')) tellClient({ ...b, ...novo }, 'mudou', vaga).catch(fatal); else vaga();
+      return false;
+    } });
+    let seq = 0;
+    const fill = async () => {
+      const n = ++seq, day = form.date.value, hint = $('#slotHint', form);
+      if (!day) return;
+      form.slot.innerHTML = '<option value="">Carregando…</option>';
+      const rows = await busyOn(day, b.id);
+      if (n !== seq) return;
+      const slots = freeSlots({ date: day, tz: tz(), durationMin: dur, slotMinutes: S.biz.slot_minutes, hours: S.hours.filter((h) => h.weekday === weekdayOf(day)), busy: rows, staffIds: [form.staff.value].filter(Boolean), now: new Date() });
+      form.slot.innerHTML = slots.map((s) => `<option value="${s.time}">${s.time}</option>`).join('') + '<option value="outro">Outro horário (encaixe)…</option>';
+      if (slots.some((s) => s.time === p.time)) form.slot.value = p.time;
+      hint.textContent = slots.length ? `${slots.length} horário${slots.length > 1 ? 's' : ''} livre${slots.length > 1 ? 's' : ''}.` : 'Sem horário livre neste dia. Use "encaixe" se quiser marcar assim mesmo.';
+      $('.other-time', form).hidden = form.slot.value !== 'outro';
+    };
+    form.staff.onchange = form.date.onchange = () => fill().catch(fatal);
+    form.slot.onchange = () => { $('.other-time', form).hidden = form.slot.value !== 'outro'; };
+    fill().catch(fatal);
   }
 
   function openBooking(id) {
@@ -2220,6 +2280,7 @@
     const acts = [];
     const future = !past && ['pending', 'confirmed'].includes(b.status);
     if (b.status === 'pending') acts.push(['confirmed', 'Confirmar e avisar', 'primary']);
+    if (future) acts.push(['move', 'Mudar dia ou horário', '']);
     if (future && phone && !b.paid_at) acts.push(['deposit', risk ? 'Pedir sinal por Pix (recomendado)' : 'Pedir sinal por Pix', risk && b.status === 'confirmed' ? 'primary' : '']);
     if (future && phone && b.status === 'confirmed') acts.push(['remind', 'Lembrar agora pelo WhatsApp', '']);
     if (b.status === 'pending') acts.push(['cancelled', 'Recusar e avisar', 'danger']);
@@ -2239,6 +2300,7 @@
         const a = btn.dataset.act;
         let falta = null; // a mensagem não saiu: no fim, oferece avisar pelo WhatsApp do dono
         if (a === 'pay') return openPayment(b);
+        if (a === 'move') return moveBooking(b);
         if (a === 'deposit') return openDeposit(b);
         if (a === 'remind') { window.open(waLink(phone, remindMsg(b)), '_blank', 'noopener'); sentAdd('lembrados', b.id); return; }
         if (a === 'conversa') {
@@ -2899,7 +2961,7 @@
     const [bk, nc, pg] = await Promise.all([
       allRows(() => sb.from('bookings').select('starts_at, ends_at, status, price_cents, paid_cents, paid_method, paid_at, service_id, extra_service_ids, staff_id, client_id, client_name, created_by, service_label')
         .eq('business_id', S.biz.id).neq('status', 'block').gte('starts_at', from).lt('starts_at', to).order('id')),
-      sb.from('clients').select('id', { count: 'exact', head: true }).eq('business_id', S.biz.id).gte('created_at', mid).lt('created_at', to),
+      sb.from('clients').select('id', { count: 'exact', head: true }).eq('business_id', S.biz.id).is('imported_at', null).gte('created_at', mid).lt('created_at', to), // quem o dono trouxe já era cliente
       // Recebido no mês (pela data do pagamento, inclui sinal de horário de outro mês)
       allRows(() => sb.from('bookings').select('paid_cents, paid_method').eq('business_id', S.biz.id).gte('paid_at', mid).lt('paid_at', to).order('id')),
     ]);
@@ -2984,22 +3046,54 @@
     $$('[data-ym]', form).forEach((b) => { b.onclick = () => { b.disabled = true; openReport(b.dataset.ym).catch(fatal); }; });
     // Planilha (abre no Excel e no Google Planilhas): um atendimento por linha
     $('#repCsv', form)?.addEventListener('click', () => {
-      // Nome que começa com = + - @ viraria fórmula no Excel (qualquer um escreve o nome no link): o apóstrofo deixa como texto.
-      const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r\n]/.test(s)) s = "'" + s; return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-      const num = (c) => (c == null ? '' : (c / 100).toFixed(2).replace('.', ','));
-      const lines = [['Data', 'Hora', 'Cliente', 'Serviço', 'Profissional', 'Situação', 'Preço', 'Recebido', 'Forma', 'Origem'].join(';')];
-      [...inMonth].sort((a, b) => a.starts_at.localeCompare(b.starts_at)).forEach((b) => {
-        const p = partsOf(b.starts_at);
-        lines.push([`${p.date.slice(8, 10)}/${p.date.slice(5, 7)}/${p.date.slice(0, 4)}`, p.time, b.client_name, bkSvc(b), staffName(b.staff_id),
-          STATUS[b.status]?.[0] || b.status, num(b.price_cents), b.paid_at ? num(b.paid_cents) : '', PAY[b.paid_method] || '', ORIGIN[b.created_by] || ''].map(cell).join(';'));
-      });
-      const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `entre-${ym}.csv`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      saveCsv(`entre-${ym}.csv`, [BOOK_COLS, ...[...inMonth].sort((a, b) => a.starts_at.localeCompare(b.starts_at)).map(bookCells)]).catch(fatal);
     });
+  }
+
+  // ---------- Planilhas (abrem no Excel e no Google Planilhas)
+  const dmy = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+  const BOOK_COLS = ['Data', 'Hora', 'Cliente', 'Serviço', 'Profissional', 'Situação', 'Preço', 'Recebido', 'Forma', 'Origem'];
+  const bookCells = (b) => { const p = partsOf(b.starts_at); return [dmy(p.date), p.time, b.client_name, bkSvc(b), staffName(b.staff_id),
+    STATUS[b.status]?.[0] || b.status, centsIn(b.price_cents), b.paid_at ? centsIn(b.paid_cents) : '', PAY[b.paid_method] || '', ORIGIN[b.created_by] || '']; };
+  function csvText(rows) {
+    // Nome que começa com = + - @ viraria fórmula no Excel (qualquer um escreve o nome no link): o apóstrofo deixa como texto.
+    const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r\n]/.test(s)) s = "'" + s; return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    return '\ufeff' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
+  }
+  async function saveCsv(name, rows) {
+    const file = new File([csvText(rows)], name, { type: 'text/csv;charset=utf-8' });
+    // No app do iPhone (ícone na tela de início) o download comum abre uma tela sem volta: ali vale o "Compartilhar", que salva em Arquivos.
+    if (navigator.standalone === true && navigator.canShare?.({ files: [file] })) {
+      try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; } // fechou sem salvar; outro erro: tenta o comum
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  /** Ajustes › Minha conta: os Termos prometem a cópia dos dados em planilha a qualquer momento. */
+  async function downloadClients() {
+    const id = S.biz.id, now = new Date();
+    const [cl, bk] = await Promise.all([
+      allRows(() => sb.from('clients').select('id, name, phone, username, notes, birthday, created_at').eq('business_id', id).order('name').order('id')),
+      allRows(() => sb.from('bookings').select('client_id, starts_at, status').eq('business_id', id).not('client_id', 'is', null).in('status', ['pending', 'confirmed', 'done', 'noshow']).order('starts_at').order('id')),
+    ]);
+    const info = new Map();
+    for (const b of must(bk)) {
+      const x = info.get(b.client_id) || info.set(b.client_id, { visits: 0, noshow: 0, last: '', next: '' }).get(b.client_id), past = new Date(b.starts_at) < now, d = dmy(partsOf(b.starts_at).date);
+      if (b.status === 'noshow') x.noshow++; else if (past && b.status !== 'pending') { x.visits++; x.last = d; } else if (!past && !x.next) x.next = d;
+    }
+    const list = must(cl);
+    if (!list.length) return toast('Ainda não há clientes para baixar.', 'warn');
+    await saveCsv(`entre-clientes-${today()}.csv`, [['Nome', 'WhatsApp', 'Usuário', 'Aniversário', 'Anotações', 'Visitas', 'Faltas', 'Última visita', 'Próximo horário', 'Cliente desde'],
+      ...list.map((c) => { const x = info.get(c.id) || {}; return [c.name, phoneText(c.phone), c.username || '', c.birthday ? c.birthday.split('-').reverse().join('/') : '', c.notes, x.visits || 0, x.noshow || 0, x.last, x.next, dmy(partsOf(c.created_at).date)]; })]);
+  }
+  async function downloadBookings() {
+    const list = must(await allRows(() => sb.from('bookings').select('starts_at, status, price_cents, paid_cents, paid_method, paid_at, service_id, staff_id, client_name, created_by, service_label, note')
+      .eq('business_id', S.biz.id).neq('status', 'block').order('starts_at').order('id')));
+    if (!list.length) return toast('Ainda não há horários para baixar.', 'warn');
+    await saveCsv(`entre-agenda-${today()}.csv`, [[...BOOK_COLS, 'Observação'], ...list.map((b) => [...bookCells(b), b.note])]);
   }
 
   // ------------------------------------------------------------------ Agenda
@@ -3117,9 +3211,9 @@
       <p class="hint">Toque num espaço vazio para marcar ali.</p>`;
   }
 
-  async function busyOn(date) {
-    return must(await sb.from('bookings').select('staff_id, starts_at, ends_at').eq('business_id', S.biz.id)
-      .in('status', ['pending', 'confirmed', 'block']).lt('starts_at', dayStartIso(addDays(date, 1))).gt('ends_at', dayStartIso(date)));
+  async function busyOn(date, menos = '') { // menos = horário que está sendo mudado: ele não ocupa o próprio lugar
+    return must(await sb.from('bookings').select('id, staff_id, starts_at, ends_at').eq('business_id', S.biz.id)
+      .in('status', ['pending', 'confirmed', 'block']).lt('starts_at', dayStartIso(addDays(date, 1))).gt('ends_at', dayStartIso(date))).filter((x) => x.id !== menos);
   }
   const staffFor = (serviceId) => S.links.filter((l) => l.service_id === serviceId).map((l) => l.staff_id).filter((sid) => S.staff.some((p) => p.id === sid && p.active));
 
@@ -3157,6 +3251,7 @@
         <label class="rep-times" hidden>Quantas vezes<select name="times">${[2, 3, 4, 5, 6, 8, 10, 12].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n} vezes</option>`).join('')}</select></label></div>
       <label>Nome<input name="name" required maxlength="80" value="${esc(pre.name || '')}"></label>
       <label>WhatsApp (opcional)<input name="phone" inputmode="tel" placeholder="(11) 91234-5678" value="${esc(pre.phone ? phoneText(pre.phone) : '')}"></label>
+      <label class="switch" id="tellNew" hidden><input type="checkbox" name="avisar" ${pre.waitId || store.get('avisarNovo') === '1' ? 'checked' : ''}><span>Avisar a pessoa no WhatsApp</span></label>
       <label>Observação (opcional)<input name="note" maxlength="200"></label>`, { submitText: 'Marcar', onSubmit: async (f) => {
       const svc = chosen();
       const chosenStaff = f.get('staff') || null;
@@ -3177,12 +3272,14 @@
       const starts = localToUtc(day, time, tz());
       const ends = new Date(starts.getTime() + svc.duration_min * MIN);
       const name = String(f.get('name')).trim();
-      const clientId = await clientFor(phoneDigits(f.get('phone')), name);
-      must(await sb.from('bookings').insert({
+      const fone = phoneDigits(f.get('phone')), clientId = await clientFor(fone, name);
+      const avisa = !$('#tellNew', form).hidden && !!f.get('avisar') && starts > new Date();
+      if (!$('#tellNew', form).hidden && !pre.waitId) store.set('avisarNovo', f.get('avisar') ? '1' : ''); // lembra a escolha neste aparelho
+      const novo = must(await sb.from('bookings').insert({
         business_id: S.biz.id, client_id: clientId, service_id: svc.id, staff_id: staffId,
         starts_at: starts.toISOString(), ends_at: ends.toISOString(), status: 'confirmed',
         client_name: name, price_cents: svc.price_cents, note: String(f.get('note') || '').trim(), created_by: 'owner', ...svc.more,
-      }));
+      }).select('id, starts_at, ends_at, client_id, client_name, service_id, service_label').single());
       if (pre.waitId) await sb.from('waitlist').update({ status: 'done' }).eq('id', pre.waitId); // saiu da lista de espera
       S.ins = null;
       // Horário fixo: repete no mesmo dia da semana e hora, pulando as datas que já estão ocupadas.
@@ -3210,8 +3307,14 @@
       }
       toast('Horário marcado ✅', 'ok');
       S.day = day;
+      closeSheet();
       go('agenda', { quiet: true });
+      if (avisa) tellClient({ ...novo, clients: { phone: fone, name } }, 'marcado').catch(fatal);
+      return false;
     } });
+    // Só pergunta quando há telefone. Em horário repetido não: seria um aviso para cada data.
+    const askTell = () => { $('#tellNew', form).hidden = !/^55\d{10,11}$/.test(phoneDigits(form.elements.phone.value)) || form.repeat.value !== '0'; };
+    form.elements.phone.addEventListener('input', askTell); askTell();
 
     const NO_ONE = 'Ninguém faz todos esses serviços. Marque um horário para cada um.';
     const chosen = () => joinServices([form.service.value, ...$$('[data-svc]', form).map((x) => x.value)].map((id) => act.find((s) => s.id === id)).filter(Boolean));
@@ -3260,7 +3363,7 @@
       $('select', l).onchange = fill;
       $('select', l).focus();
     });
-    form.repeat.onchange = () => { $('.rep-times', form).hidden = form.repeat.value === '0'; };
+    form.repeat.onchange = () => { $('.rep-times', form).hidden = form.repeat.value === '0'; askTell(); };
     $('#toWait', form).onclick = () => openWaitAdd({
       service_id: form.service.value, staff_id: form.staff.value || null, day: form.date.value,
       name: form.elements.name.value.trim(), phone: phoneDigits(form.elements.phone.value),
@@ -3623,6 +3726,7 @@
           <span class="grow"><b>Chamar de volta</b><small>${voltarN ? `${voltarN} ${voltarN === 1 ? 'pessoa já passou do tempo' : 'pessoas já passaram do tempo'}` : 'Ninguém para chamar agora'}</small></span>
           ${voltarN ? `<span class="cta-n">${voltarN}</span>` : chev}</button>` : ''}
       <h3 class="sec-title small">${q ? 'Resultado' : 'Todas as pessoas'} · ${q ? shown.length : clients.length}</h3>
+      ${q ? '' : '<p class="add-cli"><button type="button" class="link-btn" id="addCli">+ Adicionar quem já é cliente</button></p>'}
       ${shown.length ? `<div class="card list flush">${shown.slice(0, 300).map((c) => {
         const x = info.get(c.id);
         const sub2 = [c.birthday && c.birthday === mdOf(t) ? 'aniversário hoje 🎂' : '', x.next ? 'próxima ' + whenLabel(x.next.starts_at) : x.last ? 'última ' + relDay(partsOf(x.last.starts_at).date) : 'sem visitas ainda', x.noshow ? `${x.noshow} falta${x.noshow > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
@@ -3633,6 +3737,7 @@
       bindCliSeg();
       const cq = $('#cq');
       cq.oninput = () => { S.clientQuery = cq.value; clearTimeout(cq.t); cq.t = setTimeout(() => S.tab === 'clientes' && go('clientes', { quiet: true }).then(() => { const n = $('#cq'); if (!n || S.tab !== 'clientes') return; n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 250); };
+      $('#addCli')?.addEventListener('click', () => addPeople());
       $$('[data-client]').forEach((b) => { b.onclick = () => openClient(b.dataset.client); });
       $$('[data-cli-sub]').forEach((b) => { b.onclick = () => go('clientes', { sub: b.dataset.cliSub }); });
       return;
@@ -3660,6 +3765,126 @@
   };
 
   /** Abre a ficha de qualquer cliente (de fora da aba Clientes, ex.: aniversários no Início). */
+  // ---------- Trazer quem já é cliente (22/12)
+  /** Texto colado, planilha (.csv) ou contatos do celular (.vcf) → [{ name, phone }] e as linhas que ficaram de fora.
+   *  ddd = o do dono, para número guardado sem DDD. */
+  function parsePeople(text, ddd = '') {
+    const people = [], out = [];
+    const fone = (raw) => {
+      const t = String(raw || '').trim().replace(/^'(?=\+)/, ''); let d = t.replace(/\D/g, '');
+      if (/^(\d{3}\.\d{3}\.\d{3} ?- ?\d{2}|\d{1,2}\.\d{3}\.\d{3}( ?- ?\d)?|\d{2}\.?\d{3}-\d{3})$/.test(t)) return ''; // CPF, RG e CEP têm tamanho de telefone
+      if (/^(\d{4}[.\- ]\d{1,2}[.\- ]\d{1,2}|\d{1,2}[.\- ]\d{1,2}[.\- ]\d{4})$/.test(t)) return ''; // data, e não telefone
+      if (t.startsWith('+') && !d.startsWith('55')) return d.length >= 10 && d.length <= 15 ? d : ''; // de outro país
+      d = d.replace(/^0+/, '').replace(/^55(?=\d{10,11}$)/, '');
+      if (/^(9\d{8}|[2-9]\d{7})$/.test(d) && ddd) d = ddd + d;
+      return /^[1-9][1-9](9\d{8}|[2-9]\d{7})$/.test(d) ? '55' + d : '';
+    };
+    const nome = (s) => String(s || '').replace(/["\t;|]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,:.\-–•*]+|[\s,:.\-–(+]+$/g, '').slice(0, 80);
+    const celular = (tels) => tels.find((t) => /^55\d\d9/.test(t)) || tels[0]; // celular antes de fixo
+    /** Planilha com cabeçalho (Google Contatos, Outlook, outro sistema): usa as colunas de nome e telefone. null = não é uma. */
+    const tabela = (txt) => {
+      const cab = txt.trimStart().split(/\r?\n/, 1)[0], sep = [';', '\t', ','].sort((a, b) => cab.split(b).length - cab.split(a).length)[0];
+      const rows = [[]]; let s = '', aspas = false; txt = txt.trimStart();
+      const fim = () => { rows[rows.length - 1].push(s.trim()); s = ''; };
+      for (let i = 0; i < txt.length; i++) {
+        const c = txt[i];
+        if (aspas) { if (c !== '"') s += c; else if (txt[i + 1] === '"') { s += c; i++; } else aspas = false; }
+        else if (c === '"' && !s.trim()) { aspas = true; s = ''; } else if (c === sep) fim(); else if (c === '\n') { fim(); rows.push([]); } else s += c;
+      }
+      fim();
+      const h = rows[0].map((x) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')), acha = (re) => h.map((x, i) => (re.test(x) ? i : -1)).filter((i) => i >= 0);
+      const inteiro = acha(/^(nome|name|nome completo|full name|display name|nome de exibicao|cliente|nome do cliente|contato)$/)[0], partes = acha(/^((first|given|middle|last|family) name|(primeiro|segundo|ultimo) nome|nome do meio|sobrenome)$/);
+      const tels = acha(/(\btel(?!eg)|fone|phone|celular|whats|movel|mobile)/).filter((i) => !/label|type|tipo|rotulo|phonetic|fax/.test(h[i]));
+      if (!tels.length || (inteiro == null && !partes.length)) return null;
+      const cols = inteiro == null ? partes : acha(/^((first|given) name|primeiro nome)$/).length ? [inteiro] : [inteiro, ...partes]; // "Nome" + "Sobrenome" separados
+      for (const r of rows.slice(1)) {
+        const n = nome(cols.map((i) => r[i]).filter(Boolean).join(' ')), phone = celular(tels.flatMap((i) => String(r[i] || '').split(/:::|[/;,\n]/)).map(fone).filter(Boolean));
+        if (phone) people.push({ name: n, phone }); else if (r.some(Boolean)) out.push(n || r.filter(Boolean).join(' ').slice(0, 60));
+      }
+      return { people, out };
+    };
+    text = text.replace(/^\ufeff/, '');
+    if (/BEGIN:VCARD/i.test(text)) {
+      // Android antigo manda os acentos em "quoted-printable" (=C3=A3) e quebra linhas compridas.
+      const qp = (s) => { try { return decodeURIComponent(s.replace(/%/g, '%25').replace(/=([0-9A-F]{2})/gi, '%$1')); } catch { return s; } };
+      for (const card of text.replace(/=\r?\n/g, '').replace(/\r?\n[ \t]/g, '').split(/BEGIN:VCARD/i).slice(1)) {
+        const campo = (k) => card.split(/\r?\n/).filter((l) => new RegExp(`^(item\\d+\\.)?${k}[;:]`, 'i').test(l)).map((l) => { const i = l.indexOf(':'), v = l.slice(i + 1).trim(); return /QUOTED-PRINTABLE/i.test(l.slice(0, i)) ? qp(v) : v; });
+        const n = nome((campo('FN')[0] || (campo('N')[0] || '').split(';').slice(0, 2).reverse().join(' ')).replace(/\\([,;])/g, '$1')), tels = campo('TEL').map((t) => fone(t.replace(/^tel:/i, ''))).filter(Boolean);
+        const phone = celular(tels);
+        if (phone) people.push({ name: n, phone }); else if (n) out.push(n);
+      }
+    } else if (!tabela(text)) {
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        const hit = (line.match(/\+?\(?\d[\d ().\-]{6,}\d/g) || []).map((t) => [t, fone(t)]).find(([, f]) => f);
+        if (hit) { const [antes, depois] = [line.slice(0, line.indexOf(hit[0])), line.slice(line.indexOf(hit[0]) + hit[0].length)]; people.push({ name: nome((/\p{L}/u.test(antes) ? antes : depois).replace(/[^\s;,]+@[^\s;,]+/g, ' ').replace(/(\b(CPF|RG|CEP)\b:?\s*)?(\d{3}\.\d{3}\.\d{3} ?- ?\d{2}|\d{1,2}\.\d{3}\.\d{3}( ?- ?[\dx])?|\d{2}\.?\d{3}-\d{3})/gi, ' ').replace(/^\W*\d{1,6}\s*[.);,\-\t ]\s*(?=\p{L})/u, '')), phone: hit[1] }); } else out.push(line.trim().slice(0, 60));
+      }
+    }
+    return { people, out };
+  }
+
+  function addPeople() {
+    const ddd = (/^55(\d\d)/.exec(S.biz.owner_whatsapp || '') || [])[1] || '', contatos = 'contacts' in navigator && 'select' in navigator.contacts;
+    const form = sheet('Adicionar quem já é cliente', `<p class="hint">Ninguém recebe mensagem por isso. A secretária passa a reconhecer a pessoa pelo nome.</p>
+      <label>Nome<input name="name" maxlength="80" autocomplete="off"></label>
+      <label>WhatsApp<input name="phone" type="tel" inputmode="tel" maxlength="20" placeholder="(11) 91234-5678" autocomplete="off"></label>
+      <label>Anotações <span class="muted small">(só você e a secretária veem)</span><textarea name="notes" rows="2" maxlength="500"></textarea></label>
+      <h4>Tem muita gente?</h4>
+      ${contatos ? '<button type="button" class="btn ghost block" id="pickCt">Escolher dos meus contatos</button>' : ''}
+      <button type="button" class="btn ghost block" id="pasteCt">Colar uma lista ou abrir um arquivo</button>`,
+    { submitText: 'Adicionar', onSubmit: async (f) => {
+      const { people: [p] } = parsePeople(`${String(f.get('name')).replace(/\d/g, '')} ${f.get('phone')}`, ddd), name = String(f.get('name')).trim();
+      if (!name) throw new Error('Coloque o nome.');
+      if (!p) throw new Error('Confira o WhatsApp: DDD e número, por exemplo (11) 91234-5678.');
+      const ja = must(await sb.from('clients').select('id, name').eq('business_id', S.biz.id).in('phone', phoneVariants(p.phone)).limit(1).maybeSingle());
+      if (ja) throw new Error(`Esse número já está na lista${ja.name ? `: ${ja.name}` : ''}.`);
+      must(await sb.from('clients').insert({ business_id: S.biz.id, phone: p.phone, name, notes: String(f.get('notes') || '').trim(), imported_at: new Date().toISOString() }));
+      toast(`${firstName(name) || 'Cliente'} na lista ✅`, 'ok');
+      S.ins = null; go('clientes', { quiet: true, keepScroll: true });
+    } });
+    $('#pickCt', form)?.addEventListener('click', async () => {
+      try { const l = await navigator.contacts.select(['name', 'tel'], { multiple: true });
+        if (l.length) await reviewPeople(l.map((c) => `${c.name?.[0] || ''}; ${(c.tel || []).join('; ')}`).join('\n'), ddd); } catch (e) { console.warn(e); toast('Não consegui abrir os contatos. Cole a lista.', 'warn'); }
+    });
+    $('#pasteCt', form).onclick = () => {
+      const g = sheet('Trazer uma lista', `<label>Uma pessoa por linha, com nome e telefone<textarea name="list" rows="8" placeholder="Ana Souza, (11) 91234-5678&#10;Bruno Lima, (11) 99876-5432"></textarea></label>
+        <label>Ou abra um arquivo de contatos ou planilha<input type="file" name="file" accept=".csv,.txt,.vcf,text/csv,text/plain,text/vcard,text/x-vcard"></label>
+        <p class="hint">Traga só quem é cliente do negócio.${ddd ? ` Número sem DDD entra com o ${ddd}.` : ''}</p>`, { submitText: 'Conferir', onSubmit: async (f) => { await reviewPeople(String(f.get('list') || ''), ddd); return false; } });
+      g.elements.file.onchange = async () => {
+        const x = g.elements.file.files[0]; if (!x) return;
+        if (x.size > 5e6) return toast('Arquivo grande demais (até 5 MB).', 'warn');
+        const buf = await x.arrayBuffer(); let txt;
+        try { txt = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { txt = new TextDecoder('windows-1252').decode(buf); } // planilha salva pelo Excel antigo
+        g.elements.list.value = txt; reviewPeople(txt, ddd).catch((e) => toast(friendly(e), 'bad'));
+      };
+    };
+  }
+
+  /** Mostra o que entendeu antes de gravar. Quem já está no Entre não é mexido. */
+  async function reviewPeople(text, ddd) {
+    const { people, out } = parsePeople(text, ddd);
+    if (!people.length) throw new Error('Não achei nenhum telefone. Escreva o nome e o número com DDD, uma pessoa por linha.');
+    const tem = new Set(must(await allRows(() => sb.from('clients').select('id, phone').eq('business_id', S.biz.id).not('phone', 'is', null).order('id'))).flatMap((c) => phoneVariants(c.phone)));
+    const novos = []; let ja = 0;
+    for (const p of people) { const v = phoneVariants(p.phone); if (v.some((x) => tem.has(x))) ja++; else { v.forEach((x) => tem.add(x)); novos.push(p); } }
+    const max = 2000, vai = novos.slice(0, max), n = (q, um, mais) => `${q} ${q === 1 ? um : mais}`;
+    sheet('Conferir a lista', `<p><b>${n(vai.length, 'pessoa nova', 'pessoas novas')}</b>${ja ? ` · ${n(ja, 'já estava no Entre ou repetida', 'já estavam no Entre ou repetidas')}` : ''}${out.length ? ` · ${n(out.length, 'linha sem telefone ficou', 'linhas sem telefone ficaram')} de fora` : ''}</p>
+      ${novos.length > max ? `<p class="hint">Entram ${max} por vez. Depois, traga a mesma lista de novo para o resto.</p>` : ''}
+      ${vai.length ? `<div class="card list flush">${vai.slice(0, 30).map((p) => `<div class="row"><span class="grow"><b>${esc(p.name || 'Sem nome')}</b><small>${esc(phoneText(p.phone))}</small></span></div>`).join('')}</div>${vai.length > 30 ? `<p class="hint">E mais ${vai.length - 30}.</p>` : ''}` : ''}
+      ${out.length ? `<p class="hint">De fora: ${esc(out.slice(0, 5).join(' · '))}${out.length > 5 ? '…' : ''}</p>` : ''}`,
+    vai.length ? { submitText: `Adicionar ${n(vai.length, 'pessoa', 'pessoas')}`, onSubmit: async () => {
+      const at = new Date().toISOString(), rows = vai.map((p) => ({ business_id: S.biz.id, phone: p.phone, name: p.name, imported_at: at })); let pos = 0;
+      for (let i = 0; i < rows.length; i += 200) {
+        const { error } = await sb.from('clients').insert(rows.slice(i, i + 200));
+        if (!error) { pos += Math.min(200, rows.length - i); continue; }
+        if (error.code !== '23505') { if (pos) toast(`Entraram ${pos}. Traga a lista de novo para o resto.`, 'warn'); must({ error }); }
+        for (const r of rows.slice(i, i + 200)) { const { error: e } = await sb.from('clients').insert(r); if (!e) pos++; else if (e.code !== '23505') must({ error: e }); } // alguém escreveu para a secretária neste instante
+      }
+      toast(`${n(pos, 'pessoa adicionada', 'pessoas adicionadas')} ✅`, 'ok');
+      S.ins = null; go('clientes', { quiet: true });
+    } } : {});
+  }
+
   async function openClientById(id) {
     if (!S.clientCache?.clients.some((c) => c.id === id)) {
       const c = must(await sb.from('clients').select('id, name, phone, username, notes, birthday, created_at').eq('id', id).single());
@@ -3991,6 +4216,10 @@
         <p class="muted">Entrou como ${esc(S.session.user.email)}</p>
         <button type="button" class="btn ghost block" id="changePass">Trocar minha senha</button>
         <button type="button" class="btn ghost block" id="logout">Sair</button>
+        ${b.owner_id === S.session.user.id ? `<h4>Seus dados em planilha</h4>
+        <p class="hint">Os dados são seus. Baixe quando quiser: abre no Excel e no Google Planilhas.</p>
+        <button type="button" class="btn ghost block" id="dlCli">Baixar clientes</button>
+        <button type="button" class="btn ghost block" id="dlBook">Baixar a agenda inteira</button>` : ''}
       </details>
       </div>
 `;
@@ -4130,6 +4359,7 @@
     });
 
     // Sair desliga a notificação deste aparelho: antes, quem saísse continuava recebendo os avisos do negócio nele.
+    for (const [id, fn] of [['#dlCli', downloadClients], ['#dlBook', downloadBookings]]) $(id, v)?.addEventListener('click', (e) => busy(e.currentTarget, fn));
     $('#logout').onclick = (e) => busy(e.currentTarget, async () => {
       await Promise.race([pushOff().catch(() => null), new Promise((ok) => { setTimeout(ok, 3000); })]);
       await sb.auth.signOut();

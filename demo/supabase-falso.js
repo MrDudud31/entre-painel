@@ -258,7 +258,7 @@
             }
             if (body && body.agendamento_id) {
               const b = db.bookings.find((x) => x.id === body.agendamento_id);
-              if (b) b.status = body.status;
+              if (b && body.status) b.status = body.status;
               return { data: { ok: true, avisada: true }, error: null };
             }
             const conv = body && db.conversations.find((c) => c.id === body.conversa_id);

@@ -2041,3 +2041,23 @@ html .card.bill-card.warm h3 { color: #2A1806; }
 #waBox h3 { margin-top: 10px; }
 .wa-steps { margin: 6px 0 14px; padding-left: 1.25em; }
 .wa-steps li { margin: 0 0 8px; line-height: 1.45; }
+
+/* ---------- Celular estreito (22/12/2026): 320 a 379 px, comum em Android barato e no iPhone com zoom de tela.
+   Na agenda e no histórico, o nome e o pagamento apareciam cortados ("Mariana ..."). A situação desce para baixo do nome. */
+@media (max-width: 379px) {
+  .row.booking { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 6px; align-items: center; }
+  .row.booking .time { grid-row: 1 / span 2; }
+  .row.booking .chip { grid-column: 2; justify-self: start; }
+  .row.booking .grow b { white-space: normal; overflow-wrap: anywhere; }
+  .row.booking .grow small { -webkit-line-clamp: none; }
+}
+/* Botão que é só texto e telefone para tocar: área boa para o dedo, sem mudar o desenho. */
+html.v2 .link-btn { min-height: 40px; margin-top: 0; }
+.details dd > a { display: inline-block; padding: 6px 0; margin: -6px 0; }
+.thread-head small > a { display: inline-block; padding: 6px 0; margin: -6px 0; }
+/* Página de agendamento em celular baixo (até 760 px de altura): o botão preso embaixo cobria a caixinha "Quero receber a confirmação".
+   Nas telas com formulário ele passa a vir depois da caixinha. Com o teclado aberto também ajuda. */
+@media (max-height: 760px) { .ag2-dock:has([type=submit]) { position: static; } }
+/* Ajustes: botões um embaixo do outro sem encostar (Minha conta). */
+.set-page > .btn.block + .btn.block { margin-top: 10px; }
+.set-page > .btn.block + h4 { margin-top: 24px; }
