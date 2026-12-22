@@ -321,17 +321,18 @@
     <span class="ag2-when">${esc(dayLong(data))} às ${esc(hora)}</span>${com || preco !== undefined ? `<small>${com ? 'com ' + esc(com) : ''}${com && preco !== undefined ? ' · ' : ''}${preco !== undefined ? esc(brl(preco)) : ''}</small>` : ''}</div>`;
 
   function viewDados() {
-    const s = svc(), auto = S.info.negocio.confirma_sozinho;
+    const s = svc(), auto = S.info.negocio.confirma_sozinho, zap = S.info.negocio.tem_whatsapp !== false;
     return flow(`<h2>Quase lá!</h2>${ticket(s.nome, S.prof ? profName(S.prof) : '', S.data, S.hora, s.preco)}
       <form id="agForm" class="ag2-form" novalidate>
         <label>Seu nome<input name="nome" autocomplete="name" maxlength="80" required value="${esc(S.nome)}"></label>
         <label>Seu WhatsApp (com DDD)<input name="tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required placeholder="(11) 91234-5678" value="${esc(S.tel)}"></label>
         <label>Alguma observação? <span class="muted small">(opcional)</span><input name="obs" maxlength="200" value="${esc(S.obs)}"></label>
-        <label class="switch ag2-optin"><input type="checkbox" name="avisos" ${S.avisos ? 'checked' : ''}><span>Quero receber a confirmação e o lembrete pelo WhatsApp. <a href="privacidade.html" target="_blank" rel="noopener">Privacidade</a></span></label>
+        ${zap ? `<label class="switch ag2-optin"><input type="checkbox" name="avisos" ${S.avisos ? 'checked' : ''}><span>Quero receber a confirmação e o lembrete pelo WhatsApp. <a href="privacidade.html" target="_blank" rel="noopener">Privacidade</a></span></label>`
+          : '<p class="ag2-fine"><a href="privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>'}
         <label class="ag-hp" aria-hidden="true">Não preencha<input name="empresa_url" tabindex="-1" autocomplete="off"></label>
       </form>`,
     `<button type="submit" form="agForm" class="ag2-go">${auto ? 'Marcar horário' : 'Pedir horário'}</button>
-      <p class="ag2-fine">${auto ? 'O horário fica marcado na hora.' : 'O negócio confirma o seu horário. Marque a caixinha para receber a confirmação no WhatsApp.'}</p>`);
+      <p class="ag2-fine">${auto ? 'O horário fica marcado na hora.' : zap ? 'O negócio confirma o seu horário. Marque a caixinha para receber a confirmação no WhatsApp.' : 'O negócio confirma o seu horário. Você vê a resposta no link que aparece depois do pedido.'}</p>`);
   }
 
   function viewEspera() {
@@ -448,15 +449,17 @@
   function renderDone() {
     const d = S.done, n = S.info.negocio;
     const ok = d.status === 'confirmed';
+    // Só promete a confirmação no WhatsApp quando ela chega: negócio com WhatsApp ligado e caixinha marcada.
+    const chega = n.tem_whatsapp !== false && S.avisos;
     const msg = `Oi! Acabei de ${ok ? 'marcar' : 'pedir'} um horário pelo link: ${d.servico}${d.com ? ' com ' + d.com : ''}, ${dayLong(d.data)} às ${d.hora}. Meu nome é ${d.nome}.`;
     show(endPage(`<span class="ag2-ok">${CHECK}</span>
         <h2>${ok ? 'Horário marcado!' : 'Pedido enviado!'}</h2>
-        <p class="ag2-lead">${ok ? 'Está tudo certo. Até lá!' : `Agora é só esperar: a confirmação de ${esc(n.nome)} chega pelo WhatsApp.`}</p>
+        <p class="ag2-lead">${ok ? 'Está tudo certo. Até lá!' : chega ? `Agora é só esperar: a confirmação de ${esc(n.nome)} chega pelo WhatsApp.` : `${esc(n.nome)} ainda vai confirmar. Veja a resposta no link do seu horário, aqui embaixo.`}</p>
         ${ticket(d.servico, d.com, d.data, d.hora)}
         ${n.whatsapp ? `<a class="ag2-go" target="_blank" rel="noopener" href="https://wa.me/${esc(n.whatsapp)}?text=${encodeURIComponent(msg + (d.token ? '\nMeu horário: ' + mineUrl(d.token) : ''))}">Mandar um oi no WhatsApp</a>
           <p class="ag2-fine">Mandando um oi, a confirmação chega certinho no seu WhatsApp.</p>` : ''}
         ${calendarLinks(`${d.servico} · ${n.nome}`, d.inicio, d.fim, n.endereco)}
-        ${d.token ? `<p class="ag2-fine">Precisa cancelar? Use <a href="${esc(mineUrl(d.token))}">este link do seu horário</a> (guarde ou mande no WhatsApp).</p>` : ''}
+        ${d.token ? `<p class="ag2-fine">${ok ? 'Precisa cancelar? Use' : 'Veja a resposta ou cancele:'} <a href="${esc(mineUrl(d.token))}">este link do seu horário</a> (guarde ou mande no WhatsApp).</p>` : ''}
         <button type="button" class="ag2-go ghost" id="again">Marcar outro horário</button>`));
     $('#again').onclick = () => { Object.assign(S, { done: null, step: 'home', svcs: [], svc: null, prof: null, dias: null, data: null, horarios: null, hora: null, obs: '' }); S.dir = -1; render(); window.scrollTo(0, 0); };
   }

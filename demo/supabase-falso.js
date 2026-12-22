@@ -174,9 +174,9 @@
     lte(c, v) { this.f.push((r) => r[c] <= v); return this; }
     not(c, op, v) { if (op === 'is' && v === null) this.f.push((r) => r[c] != null); return this; }
     is(c, v) { this.f.push((r) => (r[c] ?? null) === v); return this; }
-    order(c, o = {}) { this.ord = [c, o.ascending !== false]; return this; }
+    order(c, o = {}) { (this.ord ||= []).push([c, o.ascending !== false]); return this; } // a primeira manda; as outras desempatam
     limit(n) { this.lim = n; return this; }
-    range(a, b) { this.lim = b - a + 1; return this; }
+    range(a, b) { this.ini = a; this.lim = b - a + 1; return this; }
     single() { this.mode = 'single'; return this; }
     maybeSingle() { this.mode = 'maybe'; return this; }
     then(ok, fail) { return new Promise((r) => setTimeout(r, 30)).then(() => this.run()).then(ok, fail); }
@@ -205,8 +205,9 @@
       } else {
         out = rows.filter(match);
       }
-      if (this.ord) { const [c, asc] = this.ord; out = [...out].sort((a, b) => (a[c] > b[c] ? 1 : a[c] < b[c] ? -1 : 0) * (asc ? 1 : -1)); }
+      if (this.ord) out = [...out].sort((a, b) => { for (const [c, asc] of this.ord) if (a[c] !== b[c]) return (a[c] > b[c] ? 1 : -1) * (asc ? 1 : -1); return 0; });
       const count = out.length;
+      if (this.ini) out = out.slice(this.ini);
       if (this.lim != null) out = out.slice(0, this.lim);
       out = out.map((r) => this.shape(r));
       if (this.head) return { data: null, count, error: null };

@@ -14,13 +14,14 @@ self.addEventListener('push', (e) => {
   }));
 });
 
-// Tocar na notificação abre o app (ou traz para frente a aba que já está aberta).
+// Tocar na notificação abre o app (ou traz para frente a aba do app que já está aberta).
+// 22/12: só vale aba do app. O site todo está no mesmo endereço: com o link de agendamento ou os termos abertos, vinha a página errada.
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = new URL(e.notification.data?.url || './', self.registration.scope).href;
   e.waitUntil((async () => {
     const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const same = tabs.find((t) => t.url.startsWith(self.registration.scope));
+    const same = tabs.find((t) => t.url.startsWith(new URL('app/', self.registration.scope).href));
     if (same) { await same.focus(); return; }
     await self.clients.openWindow(url);
   })());

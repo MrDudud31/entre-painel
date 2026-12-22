@@ -302,6 +302,11 @@
     return null;
   }
 
+  // A regra é a do servidor e a da página de cadastro. 22/12: o app pedia 8 e mostrava o erro do servidor em inglês.
+  const PASS_RULE = 'A senha precisa ter pelo menos 10 caracteres, com letra maiúscula, letra minúscula e número.';
+  const PASS_HINT = 'Use pelo menos 10 caracteres, com letra maiúscula, letra minúscula e número.';
+  const passOk = (p) => p.length >= 10 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p);
+
   function friendly(error) {
     const msg = error?.message || String(error);
     if (error?.code === '23P01') return 'Esse horário já está ocupado para essa pessoa.';
@@ -311,10 +316,26 @@
     if (/auth session missing|session.*(expired|not found)|refresh token/i.test(msg)) return 'Sua sessão acabou. Entre de novo com seu e-mail e senha.';
     if (/invalid login credentials/i.test(msg)) return 'E-mail ou senha errados.';
     if (/email not confirmed/i.test(msg)) return 'Falta confirmar o e-mail: abra o link que mandamos para você.';
-    if (/password should be at least|weak password/i.test(msg)) return 'A senha precisa ter pelo menos 8 letras ou números.';
+    if (error?.code === 'weak_password' || /password (should|is known)|weak password/i.test(msg)) return PASS_RULE;
     return msg;
   }
   const must = ({ data, error }) => { if (error) throw new Error(friendly(error)); return data; };
+
+  /** O Supabase devolve no máximo 1.000 linhas por consulta, mesmo pedindo mais, e não avisa. 22/12: com uns 2 meses de uso, o
+   *  relatório, as comissões e "quem sumiu" sairiam errados. Aqui busca de mil em mil até acabar. `make` monta a consulta a cada
+   *  página e precisa de ordem fixa (.order('id') no fim), senão uma linha repete ou some entre as páginas. */
+  async function allRows(make, max = 50000) {
+    const out = [];
+    for (let i = 0, lote = 1; i < max; i += lote * 1000, lote = 4) { // a 1ª página vai sozinha: quase todo negócio cabe nela
+      const pages = await Promise.all(Array.from({ length: lote }, (_, k) => make().range(i + k * 1000, i + k * 1000 + 999)));
+      for (const { data, error } of pages) {
+        if (error) return { data: null, error };
+        out.push(...data);
+        if (data.length < 1000) return { data: out, error: null };
+      }
+    }
+    return { data: out, error: null };
+  }
 
   function toast(msg, kind = '') {
     const t = $('#toast');
@@ -458,15 +479,16 @@
       f = document.createElement('form');
       f.id = 'newPassForm'; f.className = 'lg-sheet'; f.noValidate = true;
       f.innerHTML = `<h2>Crie a senha nova</h2>
-        <label>Senha nova (8 letras ou números, no mínimo)<input name="p1" type="password" autocomplete="new-password" minlength="8" required></label>
-        <label>Repita a senha nova<input name="p2" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label>Senha nova<input name="p1" type="password" autocomplete="new-password" minlength="10" required></label>
+        <p class="hint">${PASS_HINT}</p>
+        <label>Repita a senha nova<input name="p2" type="password" autocomplete="new-password" minlength="10" required></label>
         <button class="btn primary block" type="submit">Salvar senha nova</button>
         <p class="error" id="npError" role="alert"></p>`;
       $('#loginForm').after(f);
       f.onsubmit = async (ev) => {
         ev.preventDefault();
         const d = new FormData(f), p1 = String(d.get('p1') || ''), p2 = String(d.get('p2') || '');
-        if (p1.length < 8) return void ($('#npError').textContent = 'A senha precisa ter pelo menos 8 letras ou números.');
+        if (!passOk(p1)) return void ($('#npError').textContent = PASS_RULE);
         if (p1 !== p2) return void ($('#npError').textContent = 'As duas senhas estão diferentes.');
         const b = $('button[type=submit]', f); b.disabled = true;
         // 21/12: o "Auth session missing!" de 15/12 era o link aberto sem sessão (outra aba, link vencido ou já usado).
@@ -633,6 +655,8 @@
     const b = S.biz, s = billState(b), P = PLAN_INFO[b.plan] || PLAN_INFO.pro;
     const dark = (tag, title, text, btn, btnAttr, extra = '') => `<section class="card bill-card dark">${tag ? `<span class="bill-tag">${esc(tag)}</span>` : ''}
       <h3>${esc(title)}</h3><p>${text}</p>${btn ? `<button type="button" class="btn bill-go block" ${btnAttr}>${esc(btn)}</button>` : ''}${extra}</section>`;
+    // Quem está com o cartão recusado também pode desistir: sem isto, o Mercado Pago seguia tentando cobrar.
+    const stop = b.mp_preapproval_id ? '<button type="button" class="bill-link-dark" data-bill="cancelar">Cancelar assinatura</button>' : '';
     switch (s.stage) {
       case 'free': return '';
       case 'trial': {
@@ -653,13 +677,13 @@
       case 'active':
         if (where === 'inicio') return '';
         return `<section class="card bill-card"><div class="use-top"><b>Plano ${esc(P.name)}</b><small>${esc(money(P.cents))}/mês</small></div>
-          <p>${b.next_charge_at ? `Próxima cobrança: ${esc(billDm(b.next_charge_at))}, no cartão, pelo Mercado Pago.` : 'Cobrança automática no cartão, pelo Mercado Pago.'}</p>
+          <p>${chargeDay(b) ? `Próxima cobrança: ${esc(chargeDay(b))}, no cartão, pelo Mercado Pago.` : 'Cobrança automática no cartão, pelo Mercado Pago.'}</p>
           ${PLAN_INFO[b.next_plan] ? `<p>Muda para o <b>${esc(PLAN_INFO[b.next_plan].name)}</b> ${chargeDay(b) ? `em ${chargeDay(b, unpaidUp(b) ? 1 : 0)}` : unpaidUp(b) ? 'depois de um mês pago' : 'na próxima cobrança'}.</p>` : ''}
           <div class="bill-links"><button type="button" data-bill="plano">Trocar de plano</button><button type="button" data-bill="cartao">Trocar o cartão</button><button type="button" class="quiet" data-bill="cancelar">Cancelar assinatura</button></div></section>`;
       case 'grace':
         return dark('Cobrança não passou', 'O cartão foi recusado',
           `O Mercado Pago vai tentar de novo. Se não passar até ${esc(billDay(s.until, false))}, a secretária para de responder. Sua agenda e seus clientes continuam aqui.`,
-          'Trocar o cartão', 'data-bill="cartao"');
+          'Trocar o cartão', 'data-bill="cartao"', stop);
       case 'cancelling':
         if (where === 'inicio') return '';
         return `<section class="card bill-card"><div class="use-top"><b>Assinatura cancelada</b><small>até ${esc(billDm(s.until))}</small></div>
@@ -673,7 +697,7 @@
         return dark('', 'A secretária parou de responder',
           `O pagamento do plano ${esc(P.name)} não passou. As mensagens novas chegam em Conversas para você responder. Pagando, ela volta na hora.`,
           'Pagar e ligar a secretária', `data-bill="${b.mp_preapproval_id ? 'cartao' : 'plano'}"`,
-          b.mp_preapproval_id ? '<button type="button" class="bill-link-dark" data-bill="plano">Assinar com outro cartão</button>' : '');
+          b.mp_preapproval_id ? `<button type="button" class="bill-link-dark" data-bill="plano">Assinar com outro cartão</button>${stop}` : '');
       case 'cancelled':
         return dark('', 'A secretária parou de responder',
           'A assinatura foi cancelada. As mensagens novas chegam em Conversas para você responder. Assinando de novo, ela volta na hora.',
@@ -694,7 +718,8 @@
       <div class="plan-list" role="radiogroup" aria-label="Planos">${cards}</div>
       ${hasCard ? '<p class="muted small" id="planChange" aria-live="polite"></p>'
         : `<label>E-mail da sua conta Mercado Pago<input name="email" type="email" inputmode="email" autocomplete="email" maxlength="200" required value="${esc(email)}"></label>
-      <p class="muted small">Você vai para o Mercado Pago pôr o cartão. A cobrança é automática todo mês e dá para cancelar quando quiser.${s.stage === 'trial' ? ` A primeira cobrança é só em ${esc(billDm(s.until))}, quando o teste grátis acaba.` : ''}</p>`}`,
+      <p class="muted small">Você vai para o Mercado Pago pôr o cartão. A cobrança é automática todo mês e dá para cancelar quando quiser.${s.stage === 'trial' ? ` A primeira cobrança é só em ${esc(billDm(s.until))}, quando o teste grátis acaba.`
+          : s.stage === 'cancelling' ? ` A primeira cobrança é só em ${esc(billDm(s.until))}, quando acaba o período que você já tem.` : ''}</p>`}`,
     { submitText: 'Continuar', onSubmit: async (fd) => {
       const plano = String(fd.get('plano') || '');
       if (hasCard && plano === b.plan && !b.next_plan) return false;
@@ -714,8 +739,9 @@
     upd();
   }
   function cancelSheet() {
-    const b = S.biz, until = b.next_charge_at || b.paid_until;
-    sheet('Cancelar assinatura?', `<p>Você não paga mais nada. A secretária continua respondendo${until ? ` até <b>${esc(billDm(until))}</b>` : ' até o fim do período já pago'} e depois para.</p>
+    const b = S.biz, st = billState(b).stage, until = st === 'grace' ? b.grace_until : chargeDay(b) ? b.next_charge_at : b.paid_until;
+    sheet('Cancelar assinatura?', `<p>${st === 'unpaid' ? 'O Mercado Pago para de tentar cobrar o seu cartão. A secretária continua parada.'
+      : `Você não paga mais nada. A secretária continua respondendo${until ? ` até <b>${esc(billDm(until))}</b>` : ' até o fim do período já pago'} e depois para.`}</p>
       ${unpaidUp(b) ? `<p>Você ainda não pagou nenhum mês do ${esc(PLAN_INFO[b.plan].name)}. Cancelando, você volta agora para o <b>${esc(PLAN_INFO[b.paid_plan].name)}</b>, que já está pago.</p>` : ''}
       <p>Sua agenda, seus clientes e as conversas ficam guardados por 30 dias. Dá para assinar de novo quando quiser.</p>`,
     { submitText: 'Cancelar assinatura', onSubmit: async () => {
@@ -818,8 +844,13 @@
     const blob = await shrinkImage(file, isLogo ? 512 : 1600, isLogo ? 'image/png' : 'image/jpeg');
     const path = `${bizId}/${kind}-${Date.now()}.${isLogo ? 'png' : 'jpg'}`;
     const { error } = await sb.storage.from('marca').upload(path, blob, { contentType: blob.type, upsert: false });
-    if (error) throw new Error(/size|large/i.test(error.message) ? 'A imagem é grande demais.' : friendly(error));
+    if (error) throw new Error(/size|large/i.test(error.message) ? 'A imagem é grande demais.' : /row-level security/i.test(error.message) ? 'Você chegou ao limite de fotos. Tire alguma antes de mandar outra.' : friendly(error));
     return sb.storage.from('marca').getPublicUrl(path).data.publicUrl;
+  }
+  /** Imagem tirada ou trocada sai também da pasta pública. Só mexe na pasta deste negócio. */
+  function dropImage(url) {
+    const path = String(url || '').split('/object/public/marca/')[1] || ''; // os nomes são gerados aqui: só letras, números e traços
+    if (path.startsWith(S.biz.id + '/')) sb.storage.from('marca').remove([path]).catch(() => { /* fica só o arquivo sobrando */ });
   }
 
   // ------------------------------------------------------------------ foto da tabela de preços
@@ -863,9 +894,13 @@
     });
     return { items, aviso: String(data?.aviso || '') };
   }
-  const parsePrice = (v) => {
+  /** "1.200" são mil e duzentos (22/12: virava R$ 1,20); "45.5" são quarenta e cinco e cinquenta. Com vírgula, ponto é milhar. */
+  const parseBR = (v) => {
     const s = String(v || '').replace(/[^\d.,]/g, '');
-    const n = s.includes(',') ? parseFloat(s.replace(/\./g, '').replace(',', '.')) : parseFloat(s);
+    return parseFloat(s.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, '').replace(',', '.') : s);
+  };
+  const parsePrice = (v) => {
+    const n = parseBR(v);
     return Number.isFinite(n) && n > 0 && n <= 100000 ? Math.round(n * 100) : null; // teto de R$ 100 mil (o banco recusa valores absurdos)
   };
   function menuReviewHtml(items) {
@@ -1938,8 +1973,24 @@
     }
     if (status === 'confirmed') chime();
     const okMsg = status === 'confirmed' ? 'Confirmado' : 'Cancelado';
-    if (data?.avisada) toast(`${okMsg} e a pessoa foi avisada no WhatsApp ✅`, 'ok');
-    else toast(`${okMsg}. A pessoa NÃO foi avisada pelo WhatsApp${data?.aviso ? ': ' + data.aviso : '.'}`, 'warn');
+    if (data?.avisada) return void toast(`${okMsg} e a pessoa foi avisada no WhatsApp ✅`, 'ok');
+    const b = S.bk.get(id);
+    if (b?.clients?.phone && new Date(b.starts_at) > new Date()) return (depois) => tellByHand(b, status, depois, data?.aviso); // quem chamou abre depois de fechar a janela dele
+    toast(`${okMsg}. A pessoa NÃO foi avisada pelo WhatsApp${data?.aviso ? ': ' + data.aviso : '.'}`, 'warn');
+  }
+  /** A secretária não conseguiu avisar (a pessoa não escreveu nas últimas 24 h, ou falta conectar o WhatsApp): o dono avisa com um toque.
+   *  `depois` roda quando esta janela fecha (é a mesma da lista de espera: uma de cada vez). */
+  function tellByHand(b, status, depois, aviso = '') {
+    const outro = aviso && !/24 h|não está conectado/.test(aviso); // conexão vencida, número sem WhatsApp…: mostra o motivo de verdade
+    const p = partsOf(b.starts_at), quando = `${bkSvc(b) ? bkSvc(b) + ', ' : ''}${dayWords(p.date)} às ${p.time}`, nome = b.client_name || b.clients?.name;
+    const msg = status === 'confirmed' ? `${hi(nome)} Seu horário está confirmado: ${quando}. Se precisar remarcar, é só responder aqui. Até lá!`
+      : `${hi(nome)} Não vai dar para manter o seu horário: ${quando}. Quer escolher outro?${linkOn() ? `\nDá para marcar por aqui: ${bookingUrl(S.biz.booking_slug)}` : ''}`;
+    const form = sheet(status === 'confirmed' ? 'Confirmado. Falta avisar' : 'Cancelado. Falta avisar', `<p><b>${esc(firstName(nome) || 'A pessoa')}</b> ainda não sabe. ${outro ? esc(aviso) : S.biz.wa_phone_number_id ? 'O WhatsApp só deixa a secretária escrever para quem mandou mensagem nas últimas 24 horas.' : 'O WhatsApp do negócio não está conectado, então a secretária não consegue avisar.'}</p>
+      <a class="btn primary block" id="tellWa" target="_blank" rel="noopener" href="${waLink(b.clients.phone, msg)}">Avisar pelo meu WhatsApp</a>
+      <p class="hint">Abre o seu WhatsApp com a mensagem já escrita.</p>`);
+    $('#tellWa', form).addEventListener('click', () => setTimeout(closeSheet, 300));
+    const d = $('#sheet'), fechou = () => { if (d.open) return; d.removeEventListener('close', fechou); depois(); }; // o "fechou" da janela anterior pode chegar atrasado
+    d.addEventListener('close', fechou);
   }
 
   function openBooking(id) {
@@ -1985,6 +2036,7 @@
     $$('[data-act]', form).forEach((btn) => {
       btn.onclick = () => busy(btn, async () => {
         const a = btn.dataset.act;
+        let falta = null; // a mensagem não saiu: no fim, oferece avisar pelo WhatsApp do dono
         if (a === 'pay') return openPayment(b);
         if (a === 'deposit') return openDeposit(b);
         if (a === 'remind') { window.open(waLink(phone, remindMsg(b)), '_blank', 'noopener'); sentAdd('lembrados', b.id); return; }
@@ -1996,7 +2048,7 @@
         }
         if (a === 'confirmed' || (a === 'cancelled' && b.client_id && !past)) {
           if (a === 'cancelled' && !confirm('Cancelar este horário e avisar no WhatsApp?')) return;
-          await decide(b.id, a);
+          falta = await decide(b.id, a);
         } else if (a === 'unblock') {
           must(await sb.from('bookings').delete().eq('id', b.id));
           toast('Bloqueio removido.', 'ok');
@@ -2015,7 +2067,8 @@
         S.ins = null; // o histórico mudou
         closeSheet();
         go(S.tab, { quiet: true, keepScroll: true });
-        if (a === 'cancelled' && !past) offerWaitlist(b);
+        const espera = () => { if (a === 'cancelled' && !past) offerWaitlist(b); };
+        if (falta) falta(espera); else espera();
       });
     });
   }
@@ -2027,10 +2080,10 @@
   async function loadInsights(force = false) {
     if (!force && S.ins && S.ins.biz === S.biz.id && Date.now() - S.ins.t < 3 * MIN) return S.ins;
     const [cl, bk] = await Promise.all([
-      sb.from('clients').select('id, name, phone, username, birthday').eq('business_id', S.biz.id).limit(5000),
-      sb.from('bookings').select('client_id, starts_at, ends_at, status, service_id, staff_id').eq('business_id', S.biz.id)
+      allRows(() => sb.from('clients').select('id, name, phone, username, birthday').eq('business_id', S.biz.id).order('id')),
+      allRows(() => sb.from('bookings').select('client_id, starts_at, ends_at, status, service_id, staff_id').eq('business_id', S.biz.id)
         .not('client_id', 'is', null).in('status', ['pending', 'confirmed', 'done', 'noshow'])
-        .gte('starts_at', dayStartIso(addDays(today(), -365))).order('starts_at').limit(10000),
+        .gte('starts_at', dayStartIso(addDays(today(), -365))).order('starts_at').order('id')),
     ]);
     const clients = new Map(must(cl).map((c) => [c.id, c]));
     const now = Date.now();
@@ -2403,16 +2456,16 @@
       sb.from('bookings').select(BOOK_SEL).eq('business_id', id).eq('status', 'pending').gte('starts_at', new Date().toISOString()).order('starts_at').limit(50),
       sb.from('bookings').select(BOOK_SEL).eq('business_id', id).gte('starts_at', dayStartIso(t)).lt('starts_at', dayStartIso(addDays(t, 1))).in('status', ['pending', 'confirmed', 'done', 'noshow', 'block']).order('starts_at'),
       sb.from('conversations').select('id, last_message_at, clients(name, phone, username)').eq('business_id', id).eq('needs_human', true).order('last_message_at', { ascending: false }).limit(20),
-      sb.from('bookings').select('starts_at, ends_at, status, price_cents, paid_cents, paid_at').eq('business_id', id).in('status', ['done', 'confirmed'])
-        .gte('starts_at', dayStartIso(ym + '-01')).lt('starts_at', new Date().toISOString()).limit(5000),
+      allRows(() => sb.from('bookings').select('starts_at, ends_at, status, price_cents, paid_cents, paid_at').eq('business_id', id).in('status', ['done', 'confirmed'])
+        .gte('starts_at', dayStartIso(ym + '-01')).lt('starts_at', new Date().toISOString()).order('id')),
       // O que a secretária (WhatsApp) e o link marcaram sozinhos nos últimos 7 dias
       sb.from('bookings').select('created_at, price_cents').eq('business_id', id).in('created_by', ['assistant', 'link'])
-        .neq('status', 'cancelled').gte('created_at', dayStartIso(addDays(t, -6))).limit(2000),
+        .neq('status', 'cancelled').gte('created_at', dayStartIso(addDays(t, -6))).limit(1000),
       // Caixa: o que foi recebido hoje (de atendimentos de qualquer dia, inclusive sinal)
-      sb.from('bookings').select('paid_cents, paid_method').eq('business_id', id).gte('paid_at', dayStartIso(t)).lt('paid_at', dayStartIso(addDays(t, 1))).limit(2000),
+      sb.from('bookings').select('paid_cents, paid_method').eq('business_id', id).gte('paid_at', dayStartIso(t)).lt('paid_at', dayStartIso(addDays(t, 1))).limit(1000),
       sb.from('bookings').select(BOOK_SEL).eq('business_id', id).eq('status', 'confirmed')
         .gte('starts_at', dayStartIso(addDays(t, 1))).lt('starts_at', dayStartIso(addDays(t, 2))).order('starts_at').limit(100),
-      sb.from('clients').select('id, name, phone, username, birthday').eq('business_id', id).not('birthday', 'is', null).limit(5000),
+      allRows(() => sb.from('clients').select('id, name, phone, username, birthday').eq('business_id', id).not('birthday', 'is', null).order('id')),
       sb.from('waitlist').select('*').eq('business_id', id).eq('status', 'waiting').order('created_at').limit(100),
       loadInsights().catch((e) => { console.warn('histórico indisponível', e); return null; }),
     ]);
@@ -2586,9 +2639,10 @@
     $$('[data-decide]', v).forEach((btn) => {
       btn.onclick = () => busy(btn, async () => {
         if (btn.dataset.decide === 'cancelled' && !confirm('Recusar este pedido? A pessoa recebe uma mensagem pedindo para escolher outro horário.')) return;
-        await decide(btn.dataset.id, btn.dataset.decide);
+        const falta = await decide(btn.dataset.id, btn.dataset.decide);
         go('inicio', { quiet: true });
-        if (btn.dataset.decide === 'cancelled' && S.bk.get(btn.dataset.id)) offerWaitlist(S.bk.get(btn.dataset.id));
+        const espera = () => { if (btn.dataset.decide === 'cancelled' && S.bk.get(btn.dataset.id)) offerWaitlist(S.bk.get(btn.dataset.id)); };
+        if (falta) falta(espera); else espera();
       });
     });
   };
@@ -2600,11 +2654,11 @@
     const cur = ymOf(today());
     const from = dayStartIso(ymAdd(ym, -1) + '-01'), mid = dayStartIso(ym + '-01'), to = dayStartIso(ymAdd(ym, 1) + '-01');
     const [bk, nc, pg] = await Promise.all([
-      sb.from('bookings').select('starts_at, ends_at, status, price_cents, paid_cents, paid_method, paid_at, service_id, extra_service_ids, staff_id, client_id, client_name, created_by')
-        .eq('business_id', S.biz.id).neq('status', 'block').gte('starts_at', from).lt('starts_at', to).limit(10000),
+      allRows(() => sb.from('bookings').select('starts_at, ends_at, status, price_cents, paid_cents, paid_method, paid_at, service_id, extra_service_ids, staff_id, client_id, client_name, created_by, service_label')
+        .eq('business_id', S.biz.id).neq('status', 'block').gte('starts_at', from).lt('starts_at', to).order('id')),
       sb.from('clients').select('id', { count: 'exact', head: true }).eq('business_id', S.biz.id).gte('created_at', mid).lt('created_at', to),
       // Recebido no mês (pela data do pagamento, inclui sinal de horário de outro mês)
-      sb.from('bookings').select('paid_cents, paid_method').eq('business_id', S.biz.id).gte('paid_at', mid).lt('paid_at', to).limit(10000),
+      allRows(() => sb.from('bookings').select('paid_cents, paid_method').eq('business_id', S.biz.id).gte('paid_at', mid).lt('paid_at', to).order('id')),
     ]);
     const all = must(bk), paidRows = must(pg);
     if (nc.error) throw new Error(friendly(nc.error));
@@ -3228,8 +3282,8 @@
   VIEWS.clientes = async (opts = {}) => {
     const id = S.biz.id;
     const [cl, bk] = await Promise.all([
-      sb.from('clients').select('id, name, phone, username, notes, birthday, created_at').eq('business_id', id).order('name').limit(2000),
-      sb.from('bookings').select('client_id, starts_at, status, service_id').eq('business_id', id).not('client_id', 'is', null).in('status', ['pending', 'confirmed', 'done', 'noshow']).order('starts_at').limit(5000),
+      allRows(() => sb.from('clients').select('id, name, phone, username, notes, birthday, created_at').eq('business_id', id).order('name').order('id')),
+      allRows(() => sb.from('bookings').select('client_id, starts_at, status, service_id').eq('business_id', id).not('client_id', 'is', null).in('status', ['pending', 'confirmed', 'done', 'noshow']).order('starts_at').order('id')),
     ]);
     const clients = must(cl), books = must(bk);
     const now = new Date(), t = today();
@@ -3460,7 +3514,7 @@
         const tone = count >= lim ? 'full' : pct >= 80 ? 'near' : '';
         usageHtml = `<div class="use-card ${tone}"><div class="use-top"><b>${billState(b).stage === 'free' ? `Plano ${esc(pName)}` : 'Conversas'}</b><small class="tnum">${count} de ${lim} conversas este mês</small></div>
           <div class="use-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${lim}" aria-valuenow="${count}" aria-label="Conversas usadas este mês"><i style="width:${pct}%"></i></div>
-          ${tone === 'full' ? '<p>Chegou ao limite do plano. A secretária atende só mais um pouco e depois deixa as conversas novas para você. Para aumentar, fale com o Entre.</p>' : tone === 'near' ? '<p>Está perto do limite do plano deste mês.</p>' : ''}</div>`;
+          ${tone === 'full' ? `<p>Chegou ao limite do plano. A secretária atende só mais um pouco e depois deixa as conversas novas para você. Para aumentar, ${b.plan === 'max' || billState(b).stage === 'free' ? 'fale com o Entre' : 'troque de plano aqui em cima'}.</p>` : tone === 'near' ? '<p>Está perto do limite do plano deste mês.</p>' : ''}</div>`;
       }
     }
     if (stale(opts)) return;
@@ -3614,7 +3668,7 @@
           ${b.plan === 'max' ? `<label class="switch"><input type="checkbox" name="notify_push" ${b.notify_push !== false ? 'checked' : ''}><span>Notificação no celular</span></label>
           <div id="pushBox" class="push-box" style="margin:0 0 14px"></div>` : ''}
           <label class="switch"><input type="checkbox" name="notify_whatsapp" ${b.notify_whatsapp !== false ? 'checked' : ''}><span>Mensagem no meu WhatsApp</span></label>
-          <p class="hint">${b.owner_whatsapp ? `Vai para ${esc(phoneText(b.owner_whatsapp))}. Para trocar, veja em Dados do negócio.` : '<span class="err">Falta o seu número.</span> Coloque em Dados do negócio › Seu WhatsApp.'}</p>
+          <p class="hint">${b.owner_whatsapp ? `Vai para ${esc(phoneText(b.owner_whatsapp))}. Para trocar, veja em Dados do negócio. ${b.wa_phone_number_id ? 'O WhatsApp só entrega se você escreveu para o número do negócio nas últimas 24 horas.' : 'Começa a chegar quando o WhatsApp do negócio for conectado.'}` : '<span class="err">Falta o seu número.</span> Coloque em Dados do negócio › Seu WhatsApp.'}</p>
           ${b.plan === 'max' ? `<label class="switch"><input type="checkbox" name="notify_daily" ${b.notify_daily !== false ? 'checked' : ''}><span>Resumo do dia às 20h</span></label>
           <p class="hint">Quanto entrou hoje, faltas e cancelamentos, e como está amanhã. Os números vêm da sua agenda.</p>`
             : `<div class="banner"><b>No plano Max, tem mais:</b> notificação no celular na hora e, às 20h, o resumo do dia com quanto entrou e como está amanhã.
@@ -3689,6 +3743,7 @@
     };
     const setImage = async (col, url) => {
       must(await sb.from('businesses').update({ [col]: url }).eq('id', b.id));
+      dropImage(b[col]);
       await reloadBiz();
       S.bizList = S.bizList.map((x) => (x.id === S.biz.id ? S.biz : x));
       go('ajustes', { quiet: true, open: 'aparencia' });
@@ -3747,8 +3802,7 @@
         const list = [...(b.gallery || [])];
         const [gone] = list.splice(Number(x.dataset.galDel), 1);
         await saveGallery(list);
-        const path = String(gone || '').split('/object/public/marca/')[1];
-        if (path) sb.storage.from('marca').remove([decodeURIComponent(path)]).catch(() => { /* fica só o arquivo sobrando */ });
+        dropImage(gone);
         toast('Foto tirada.', 'ok');
       });
     });
@@ -3761,16 +3815,20 @@
       navigator.share({ title: S.biz.name, text: `Agende seu horário em ${S.biz.name}:`, url: bookingUrl(S.biz.booking_slug) }).catch(() => { /* cancelou */ });
     });
 
-    $('#logout').onclick = () => sb.auth.signOut();
+    // Sair desliga a notificação deste aparelho: antes, quem saísse continuava recebendo os avisos do negócio nele.
+    $('#logout').onclick = (e) => busy(e.currentTarget, async () => {
+      await Promise.race([pushOff().catch(() => null), new Promise((ok) => { setTimeout(ok, 3000); })]);
+      await sb.auth.signOut();
+    });
     $('#changePass').onclick = () => sheet('Trocar minha senha', `
-      <label>Senha nova<input name="p1" type="password" autocomplete="new-password" minlength="8" required></label>
-      <label>Repita a senha nova<input name="p2" type="password" autocomplete="new-password" minlength="8" required></label>
-      <p class="hint">Use pelo menos 8 caracteres, com letras e números. Não use a mesma senha de outro site.</p>`, { submitText: 'Trocar senha', onSubmit: async (f) => {
+      <label>Senha nova<input name="p1" type="password" autocomplete="new-password" minlength="10" required></label>
+      <label>Repita a senha nova<input name="p2" type="password" autocomplete="new-password" minlength="10" required></label>
+      <p class="hint">${PASS_HINT} Não use a mesma senha de outro site.</p>`, { submitText: 'Trocar senha', onSubmit: async (f) => {
       const p1 = String(f.get('p1'));
       if (p1 !== String(f.get('p2'))) throw new Error('As duas senhas não são iguais.');
-      if (p1.length < 8 || !/[a-z]/i.test(p1) || !/\d/.test(p1)) throw new Error('A senha precisa ter pelo menos 8 caracteres, com letras e números.');
+      if (!passOk(p1)) throw new Error(PASS_RULE);
       const { error } = await sb.auth.updateUser({ password: p1 });
-      if (error) throw new Error(error.code === 'weak_password' || /weak|pwned|leaked|password should/i.test(error.message) ? 'Essa senha é fraca ou já vazou na internet. Use pelo menos 8 caracteres, com letras e números.' : friendly(error));
+      if (error) throw new Error(/pwned|leaked|easy to guess/i.test(error.message) ? 'Essa senha é fácil de adivinhar ou já vazou na internet. Escolha outra.' : /same|different/i.test(error.message) ? 'Escolha uma senha diferente da antiga.' : friendly(error));
       toast('Senha trocada ✅', 'ok');
     } });
     $('#addSvc').onclick = () => editService(null);
@@ -3872,8 +3930,8 @@
       const raw = String(f.get('price') || '').trim().replace(/[^\d,.]/g, '');
       let cents = null;
       if (raw) {
-        const n = Number(raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw);
-        if (!Number.isFinite(n) || n < 0) throw new Error('Preço inválido. Ex.: 85 ou 85,50');
+        const n = parseBR(raw);
+        if (!Number.isFinite(n) || n > 100000) throw new Error('Preço inválido. Ex.: 85 ou 85,50');
         cents = Math.round(n * 100);
       }
       const dur = parseInt(f.get('duration'), 10);
