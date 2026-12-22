@@ -1362,7 +1362,7 @@
             <p class="wz-sub">Vai na saudação do app, tipo "Bom dia, ${esc(firstName(W.owner) || 'Ana')}."</p>`;
         case 'whats': return `<h2>Seu WhatsApp, para receber avisos</h2>
             <input class="wiz-input" id="wWa" inputmode="tel" autocomplete="tel" aria-label="Seu WhatsApp" placeholder="(11) 91234-5678" value="${esc(W.wa)}">
-            <p class="wz-sub">A secretária te chama quando chegar pedido novo ou alguém precisar de você. Use um número diferente do WhatsApp do negócio.</p>`;
+            <p class="wz-sub">Os avisos do Entre vão para este número. Use um diferente do WhatsApp do negócio.</p>`;
         case 'jeito': return `<h2>Como a secretária deve falar?</h2>
             <div class="wz-list">${Object.entries(TONES).map(([k, t]) => optBtn('tone', k, !W.toneSkip && W.tone === k, `<span><b>${esc(t.label)}</b><small>${esc((t.pre ? t.pre + ' ' : '') + t.ex)}</small></span>`)).join('')}</div>`;
         case 'emoji': return `<h2>Ela pode usar emoji?</h2>
@@ -3456,11 +3456,20 @@
     const reg = await navigator.serviceWorker.getRegistration();
     return reg ? reg.pushManager.getSubscription() : null;
   }
+  /** Este aparelho está ligado NESTE negócio? 22/12: a tela olhava só o aparelho e dizia "Ligada" com ele ligado em outra conta. */
+  async function pushHere() {
+    const sub = await pushSub();
+    if (!sub) return false;
+    const { data, error } = await sb.from('push_subscriptions').select('id').eq('endpoint', sub.endpoint).eq('business_id', S.biz.id).limit(1);
+    return error ? true : data.length > 0; // banco fora do ar: vale o que o aparelho diz
+  }
   async function pushOn() {
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') throw new Error('Você não deixou o Entre mandar notificação. Para liberar, vá nas configurações do navegador.');
     const reg = await navigator.serviceWorker.register('/sw.js') /* raiz: vale para / e /app/ e mantém os aparelhos já ligados */;
     await navigator.serviceWorker.ready;
+    // Ligado em outra conta: o banco não deixa trocar o dono do endereço. Desliga e pega um novo; o antigo morre sozinho.
+    if (!(await pushHere())) await (await reg.pushManager.getSubscription())?.unsubscribe();
     const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID) }));
     const j = sub.toJSON();
     must(await sb.from('push_subscriptions').upsert({ business_id: S.biz.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: 'endpoint' }));
@@ -3479,8 +3488,7 @@
       <ol><li>Toque em <b>Compartilhar</b> (o quadrado com a seta para cima).</li><li>Toque em <b>Adicionar à Tela de Início</b>.</li><li>Abra o Entre pelo ícone novo e volte aqui.</li></ol></div>`);
     if (!pushSupported()) return say('<p class="hint">Este navegador não recebe notificação. Tente pelo Chrome no Android ou pelo app na tela de início do iPhone.</p>');
     if (Notification.permission === 'denied') return say('<p class="hint"><span class="err">As notificações estão bloqueadas para o Entre neste celular.</span> Libere nas configurações do navegador e volte aqui.</p>');
-    const sub = await pushSub();
-    say(sub ? '<p><span class="chip ok">Ligada neste celular</span></p><button type="button" class="btn small ghost" id="pushOff">Desligar neste celular</button>'
+    say(await pushHere() ? '<p><span class="chip ok">Ligada neste celular</span></p><button type="button" class="btn small ghost" id="pushOff">Desligar neste celular</button>'
       : '<p class="hint">Falta ligar neste celular. Em cada aparelho é preciso ligar uma vez.</p><button type="button" class="btn small" id="pushOn">Ligar neste celular</button>');
     $('#pushOn', box)?.addEventListener('click', async (e) => {
       await busy(e.currentTarget, async () => { await pushOn(); toast('Pronto: este celular vai receber os avisos ✅', 'ok'); });
