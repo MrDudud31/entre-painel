@@ -611,6 +611,23 @@
     if (data?.erro) throw new Error(data.erro);
     return data;
   }
+  // Troca de plano (21/12, achado 7). As regras valem no servidor (changePlan em cobranca.js); aqui é só para explicar antes.
+  const unpaidUp = (b) => !!b.paid_plan && (PLAN_INFO[b.plan]?.cents || 0) > (PLAN_INFO[b.paid_plan]?.cents || 0);
+  /** Dia da próxima cobrança (+n meses), "12/01". '' se não dá para saber. */
+  function chargeDay(b, plus = 0) {
+    if (!b.next_charge_at || new Date(b.next_charge_at) < new Date()) return '';
+    const [y, m, d] = localParts(new Date(b.next_charge_at), tz()).date.split('-').map(Number);
+    const last = new Date(Date.UTC(y, m + plus, 0)).getUTCDate();
+    return `${String(Math.min(d, last)).padStart(2, '0')}/${String(((m - 1 + plus) % 12) + 1).padStart(2, '0')}`;
+  }
+  function planChangeText(b, k) {
+    const P = PLAN_INFO[b.plan], N = PLAN_INFO[k], day = chargeDay(b), em = day ? `, em ${day}` : '';
+    if (k === b.plan) return b.next_plan ? `Você continua no ${P.name}, e a mudança para o ${PLAN_INFO[b.next_plan].name} é cancelada.` : '';
+    if (!b.paid_plan) return `A troca vale agora. A primeira cobrança${day ? ` (${day})` : ''} já vem no valor do ${N.name}: ${money(N.cents)}.`;
+    if (N.cents > P.cents) return `O ${N.name} vale agora. O valor de ${money(N.cents)} vem na próxima cobrança${em}, no mesmo cartão. Para voltar a um plano menor, primeiro você paga um mês do ${N.name}.`;
+    if (unpaidUp(b)) return `Você subiu para o ${P.name} e ainda não pagou nenhum mês dele. A próxima cobrança${day ? ` (${day})` : ''} é do ${P.name}: ${money(P.cents)}. O ${N.name} entra na cobrança seguinte${day ? `, em ${chargeDay(b, 1)}` : ''}.`;
+    return `Você continua no ${P.name} até a próxima cobrança${em}. Ela já vem no valor do ${N.name}: ${money(N.cents)}.`;
+  }
   /** Cartão do plano. where = 'ajustes' (sempre que houver cobrança) ou 'inicio' (só quando pede atenção). */
   function billCardHtml(where) {
     const b = S.biz, s = billState(b), P = PLAN_INFO[b.plan] || PLAN_INFO.pro;
@@ -637,6 +654,7 @@
         if (where === 'inicio') return '';
         return `<section class="card bill-card"><div class="use-top"><b>Plano ${esc(P.name)}</b><small>${esc(money(P.cents))}/mês</small></div>
           <p>${b.next_charge_at ? `Próxima cobrança: ${esc(billDm(b.next_charge_at))}, no cartão, pelo Mercado Pago.` : 'Cobrança automática no cartão, pelo Mercado Pago.'}</p>
+          ${PLAN_INFO[b.next_plan] ? `<p>Muda para o <b>${esc(PLAN_INFO[b.next_plan].name)}</b> ${chargeDay(b) ? `em ${chargeDay(b, unpaidUp(b) ? 1 : 0)}` : unpaidUp(b) ? 'depois de um mês pago' : 'na próxima cobrança'}.</p>` : ''}
           <div class="bill-links"><button type="button" data-bill="plano">Trocar de plano</button><button type="button" data-bill="cartao">Trocar o cartão</button><button type="button" class="quiet" data-bill="cancelar">Cancelar assinatura</button></div></section>`;
       case 'grace':
         return dark('Cobrança não passou', 'O cartão foi recusado',
@@ -674,22 +692,23 @@
       <span class="po-price">${esc(money(p.cents))} <small>/mês</small></span><small>${esc(p.sub)}</small></span></label>`).join('');
     const form = sheet(hasCard ? 'Trocar de plano' : 'Escolha seu plano', `<p class="muted">Start e Pro mudam só o número de conversas. O Max também tem o resumo do dia, os avisos no celular e a ajuda do Eduardo.</p>
       <div class="plan-list" role="radiogroup" aria-label="Planos">${cards}</div>
-      ${hasCard ? '<p class="muted small">O valor novo vale a partir da próxima cobrança, no mesmo cartão.</p>'
+      ${hasCard ? '<p class="muted small" id="planChange" aria-live="polite"></p>'
         : `<label>E-mail da sua conta Mercado Pago<input name="email" type="email" inputmode="email" autocomplete="email" maxlength="200" required value="${esc(email)}"></label>
       <p class="muted small">Você vai para o Mercado Pago pôr o cartão. A cobrança é automática todo mês e dá para cancelar quando quiser.${s.stage === 'trial' ? ` A primeira cobrança é só em ${esc(billDm(s.until))}, quando o teste grátis acaba.` : ''}</p>`}`,
     { submitText: 'Continuar', onSubmit: async (fd) => {
       const plano = String(fd.get('plano') || '');
-      if (hasCard && plano === b.plan) return false;
+      if (hasCard && plano === b.plan && !b.next_plan) return false;
       const r = await billCall('assinar', { plano, email: String(fd.get('email') || '').trim() });
       if (r?.url) { toast('Abrindo o Mercado Pago…'); location.href = r.url; return false; }
       await reloadBiz();
-      toast(`Plano ${PLAN_INFO[plano].name} a partir da próxima cobrança ✅`, 'ok');
+      toast(r?.marcada ? `Mudança para o ${PLAN_INFO[plano].name} marcada ✅` : `Plano ${PLAN_INFO[plano].name} já está valendo ✅`, 'ok');
       go(S.tab, { quiet: true });
     } });
     const btn = $('[type=submit]', form);
     const upd = () => {
       const k = $('input[name=plano]:checked', form)?.value || cur;
-      btn.textContent = hasCard ? (k === b.plan ? 'Esse já é o seu plano' : `Mudar para o ${PLAN_INFO[k].name}`) : `Pagar ${money(PLAN_INFO[k].cents)} por mês no cartão`;
+      btn.textContent = hasCard ? (k === b.plan ? (b.next_plan ? `Continuar no ${PLAN_INFO[k].name}` : 'Esse já é o seu plano') : `Mudar para o ${PLAN_INFO[k].name}`) : `Pagar ${money(PLAN_INFO[k].cents)} por mês no cartão`;
+      if (hasCard) $('#planChange', form).textContent = planChangeText(b, k);
     };
     $$('input[name=plano]', form).forEach((r) => { r.onchange = () => { upd(); tick(); }; });
     upd();
@@ -697,6 +716,7 @@
   function cancelSheet() {
     const b = S.biz, until = b.next_charge_at || b.paid_until;
     sheet('Cancelar assinatura?', `<p>Você não paga mais nada. A secretária continua respondendo${until ? ` até <b>${esc(billDm(until))}</b>` : ' até o fim do período já pago'} e depois para.</p>
+      ${unpaidUp(b) ? `<p>Você ainda não pagou nenhum mês do ${esc(PLAN_INFO[b.plan].name)}. Cancelando, você volta agora para o <b>${esc(PLAN_INFO[b.paid_plan].name)}</b>, que já está pago.</p>` : ''}
       <p>Sua agenda, seus clientes e as conversas ficam guardados por 30 dias. Dá para assinar de novo quando quiser.</p>`,
     { submitText: 'Cancelar assinatura', onSubmit: async () => {
       await billCall('cancelar');
