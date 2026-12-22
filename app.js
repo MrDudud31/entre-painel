@@ -141,6 +141,7 @@
     if (m[2].length === 8 && /[6-9]/.test(m[2][0])) return [p, '55' + m[1] + '9' + m[2]];
     return [p];
   };
+  const WHEN = { manha: 'de manhã', tarde: 'à tarde', noite: 'à noite' };
   const phoneText = (p) => {
     if (!p) return '';
     const d = String(p).replace(/^55/, '');
@@ -607,6 +608,8 @@
     if (!st || st === 'free') return { ok: true, stage: 'free' };
     if (st === 'active') return { ok: true, stage: 'active' };
     if (st === 'trial') {
+      // 22/12: os 7 dias começam quando o WhatsApp é conectado (gatilho businesses_trial_connect). Até lá, nada vence.
+      if (!b.wa_phone_number_id && !b.trial_started_at) return { ok: true, stage: 'trial_wait' };
       const e = t(b.trial_ends_at);
       return e > n ? { ok: true, stage: 'trial', until: b.trial_ends_at, daysLeft: Math.ceil((e - n) / 864e5) } : { ok: false, stage: 'trial_over' };
     }
@@ -645,7 +648,9 @@
   function planChangeText(b, k) {
     const P = PLAN_INFO[b.plan], N = PLAN_INFO[k], day = chargeDay(b), em = day ? `, em ${day}` : '';
     if (k === b.plan) return b.next_plan ? `Você continua no ${P.name}, e a mudança para o ${PLAN_INFO[b.next_plan].name} é cancelada.` : '';
-    if (!b.paid_plan) return `A troca vale agora. A primeira cobrança${day ? ` (${day})` : ''} já vem no valor do ${N.name}: ${money(N.cents)}.`;
+    // Já usou um plano maior sem pagar: desta vez ele só entra pago (changePlan em cobranca.js).
+    if (b.unpaid_plan && N.cents > P.cents) return `Desta vez, o ${N.name} entra quando a próxima cobrança passar${em}: ${money(N.cents)}. Até lá, você continua no ${P.name}.`;
+    if (!b.paid_plan && !b.unpaid_plan) return `A troca vale agora. A primeira cobrança${day ? ` (${day})` : ''} já vem no valor do ${N.name}: ${money(N.cents)}.`;
     if (N.cents > P.cents) return `O ${N.name} vale agora. O valor de ${money(N.cents)} vem na próxima cobrança${em}, no mesmo cartão. Para voltar a um plano menor, primeiro você paga um mês do ${N.name}.`;
     if (unpaidUp(b)) return `Você subiu para o ${P.name} e ainda não pagou nenhum mês dele. A próxima cobrança${day ? ` (${day})` : ''} é do ${P.name}: ${money(P.cents)}. O ${N.name} entra na cobrança seguinte${day ? `, em ${chargeDay(b, 1)}` : ''}.`;
     return `Você continua no ${P.name} até a próxima cobrança${em}. Ela já vem no valor do ${N.name}: ${money(N.cents)}.`;
@@ -659,6 +664,11 @@
     const stop = b.mp_preapproval_id ? '<button type="button" class="bill-link-dark" data-bill="cancelar">Cancelar assinatura</button>' : '';
     switch (s.stage) {
       case 'free': return '';
+      case 'trial_wait':
+        if (where === 'inicio') return ''; // no Início, o cartão "falta conectar" já leva até lá
+        return `<section class="card bill-card"><div class="use-top"><b>Teste grátis</b><small>ainda não começou</small></div>
+          <p>Os seus 7 dias começam a contar quando o WhatsApp do negócio for conectado. Até lá, a agenda e o link já funcionam.</p>
+          <div class="bill-links"><button type="button" data-bill="conectar">${b.wa_ask ? 'Ver o pedido de conexão' : 'Pedir para conectar'}</button></div></section>`;
       case 'trial': {
         if (where === 'inicio') {
           if (s.daysLeft > 2) return '';
@@ -707,6 +717,9 @@
     }
   }
   function planSheet() {
+    // Antes de conectar não faz sentido pagar: a secretária ainda não responde.
+    if (billState().stage === 'trial_wait') return sheet('Primeiro, os seus 7 dias grátis', '<p>Eles começam quando o WhatsApp do negócio for conectado. Você escolhe o plano depois de ver a secretária trabalhando.</p>',
+      { submitText: S.biz.wa_ask ? 'Ver o pedido de conexão' : 'Pedir para conectar', onSubmit: () => { go('ajustes', { open: 'whatsapp' }); } });
     const b = S.biz, hasCard = b.billing_status === 'active' && !!b.mp_preapproval_id;
     const cur = PLAN_INFO[b.plan] ? b.plan : 'pro';
     const s = billState(b);
@@ -719,7 +732,7 @@
       ${hasCard ? '<p class="muted small" id="planChange" aria-live="polite"></p>'
         : `<label>E-mail da sua conta Mercado Pago<input name="email" type="email" inputmode="email" autocomplete="email" maxlength="200" required value="${esc(email)}"></label>
       <p class="muted small">Você vai para o Mercado Pago pôr o cartão. A cobrança é automática todo mês e dá para cancelar quando quiser.${s.stage === 'trial' ? ` A primeira cobrança é só em ${esc(billDm(s.until))}, quando o teste grátis acaba.`
-          : s.stage === 'cancelling' ? ` A primeira cobrança é só em ${esc(billDm(s.until))}, quando acaba o período que você já tem.` : ''}</p>`}`,
+          : s.stage === 'cancelling' ? ` A primeira cobrança é só em ${esc(billDm(s.until))}, quando acaba o período que você já tem.<span id="planAte"></span>` : ''}</p>`}`,
     { submitText: 'Continuar', onSubmit: async (fd) => {
       const plano = String(fd.get('plano') || '');
       if (hasCard && plano === b.plan && !b.next_plan) return false;
@@ -734,6 +747,8 @@
       const k = $('input[name=plano]:checked', form)?.value || cur;
       btn.textContent = hasCard ? (k === b.plan ? (b.next_plan ? `Continuar no ${PLAN_INFO[k].name}` : 'Esse já é o seu plano') : `Mudar para o ${PLAN_INFO[k].name}`) : `Pagar ${money(PLAN_INFO[k].cents)} por mês no cartão`;
       if (hasCard) $('#planChange', form).textContent = planChangeText(b, k);
+      const ate = $('#planAte', form); // assinando de novo com o mês ainda pago
+      if (ate) ate.textContent = b.paid_plan && b.unpaid_plan && PLAN_INFO[k].cents > PLAN_INFO[cur].cents ? ` Até lá, você continua no ${PLAN_INFO[cur].name}.` : '';
     };
     $$('input[name=plano]', form).forEach((r) => { r.onchange = () => { upd(); tick(); }; });
     upd();
@@ -742,7 +757,7 @@
     const b = S.biz, st = billState(b).stage, until = st === 'grace' ? b.grace_until : chargeDay(b) ? b.next_charge_at : b.paid_until;
     sheet('Cancelar assinatura?', `<p>${st === 'unpaid' ? 'O Mercado Pago para de tentar cobrar o seu cartão. A secretária continua parada.'
       : `Você não paga mais nada. A secretária continua respondendo${until ? ` até <b>${esc(billDm(until))}</b>` : ' até o fim do período já pago'} e depois para.`}</p>
-      ${unpaidUp(b) ? `<p>Você ainda não pagou nenhum mês do ${esc(PLAN_INFO[b.plan].name)}. Cancelando, você volta agora para o <b>${esc(PLAN_INFO[b.paid_plan].name)}</b>, que já está pago.</p>` : ''}
+      ${unpaidUp(b) ? `<p>Você ainda não pagou nenhum mês do ${esc(PLAN_INFO[b.plan].name)}. Cancelando, você volta agora para o <b>${esc(PLAN_INFO[b.paid_plan].name)}</b>, que já está pago. Se subir de novo depois, o ${esc(PLAN_INFO[b.plan].name)} só entra quando a cobrança dele passar.</p>` : ''}
       <p>Sua agenda, seus clientes e as conversas ficam guardados por 30 dias. Dá para assinar de novo quando quiser.</p>`,
     { submitText: 'Cancelar assinatura', onSubmit: async () => {
       await billCall('cancelar');
@@ -757,6 +772,7 @@
     const what = el.dataset.bill;
     if (what === 'plano') return planSheet();
     if (what === 'cancelar') return cancelSheet();
+    if (what === 'conectar') return go('ajustes', { open: 'whatsapp' });
     if (what === 'cartao') busy(el, async () => { const r = await billCall('cartao'); toast('Abrindo o Mercado Pago…'); location.href = r.url; });
   });
   /** Voltou do Mercado Pago (?assinatura=voltou) ou tem assinatura esperando: pergunta como ficou. */
@@ -2376,6 +2392,45 @@
     ];
   }
 
+  /** WhatsApp ainda não ligado: o dono pede, e a equipe Entre chama. 22/12: a tela só dizia "a equipe faz com você", sem jeito de
+   *  pedir, e os 7 dias de teste corriam com a pessoa esperando. */
+  function connectHtml(b, editing) {
+    const a = b.wa_ask, gratis = billState(b).stage === 'trial_wait' ? '<p class="hint">Os seus 7 dias grátis só começam a contar depois de conectar.</p>' : '';
+    if (a?.at && !editing) return `<p><span class="chip ok">Pedido enviado em ${esc(billDm(a.at))}</span></p>
+      <p>A equipe Entre vai chamar você no <b class="nowrap">${esc(phoneText(b.owner_whatsapp))}</b>${WHEN[a.when] ? ` ${WHEN[a.when]}` : ''} para conectar. Leva uns 15 minutos.</p>
+      <p class="hint">${a.chip ? 'Deixe por perto o celular com o número da secretária.' : 'Quando tiver o chip, toque em "Mudar o pedido" e escolha "Já tenho".'} Enquanto isso, o link de agendamento e a agenda já funcionam.</p>${gratis}
+      <button type="button" class="btn ghost block" id="askAgain">Mudar o pedido</button>`;
+    const opt = (v, t, on) => `<option value="${v}" ${on ? 'selected' : ''}>${t}</option>`;
+    return `<p><span class="chip warn">Ainda não conectado</span></p>
+      <p>A secretária precisa de <b>um número de WhatsApp só para ela</b>. Pode ser um chip pré-pago novo. O seu WhatsApp de sempre continua igual no seu celular.</p>
+      <form id="askForm">
+        <label>Você já tem esse número?<select name="chip">${opt('1', 'Já tenho', !a || a.chip)}${opt('0', 'Ainda vou comprar o chip', a && !a.chip)}</select></label>
+        <label>Quando a equipe pode chamar você?<select name="quando">${opt('', 'Em qualquer horário', !a?.when)}${opt('manha', 'De manhã', a?.when === 'manha')}${opt('tarde', 'À tarde', a?.when === 'tarde')}${opt('noite', 'À noite', a?.when === 'noite')}</select></label>
+        <label>Seu WhatsApp, para a equipe chamar<input name="tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="(11) 91234-5678" required value="${esc(phoneText(b.owner_whatsapp))}"></label>
+        <p class="hint">Se o chip for novo, não instale o WhatsApp nele. A equipe Entre conecta com você em uns 15 minutos, pelo celular.</p>${gratis}
+        <button type="submit" class="btn primary block">Pedir para conectar</button>
+      </form>`;
+  }
+  function bindConnect(box) {
+    if (!box) return;
+    $('#askAgain', box)?.addEventListener('click', () => { box.innerHTML = connectHtml(S.biz, true); bindConnect(box); });
+    const form = $('#askForm', box);
+    if (form) form.onsubmit = async (e) => {
+      e.preventDefault();
+      await busy($('button[type=submit]', form), async () => {
+        const f = new FormData(form), tel = phoneDigits(f.get('tel'));
+        if (!/^55\d{10,11}$/.test(tel)) throw new Error('Confira o seu WhatsApp: DDD e número, por exemplo (11) 91234-5678.');
+        if (tel !== S.biz.owner_whatsapp) must(await sb.from('businesses').update({ owner_whatsapp: tel }).eq('id', S.biz.id));
+        must(await sb.rpc('pedir_conexao', { p_business: S.biz.id, p_chip: f.get('chip') === '1', p_quando: String(f.get('quando') || '') }));
+        sb.functions.invoke('avisar', { body: { resumo: true } }).catch(() => { /* a fila sai na próxima hora */ });
+        await reloadBiz();
+        S.bizList = S.bizList.map((x) => (x.id === S.biz.id ? S.biz : x));
+        box.innerHTML = connectHtml(S.biz); bindConnect(box);
+        toast('Pedido enviado ✅', 'ok');
+      });
+    };
+  }
+
   /** O negócio estava aberto neste instante? (pelos horários de funcionamento) */
   function wasOpen(iso) {
     const p = partsOf(iso);
@@ -2524,11 +2579,12 @@
       const fin = finishList();
       const finDone = fin.filter((x) => x[0]).length;
       if (done < list.length) {
-        const next = list.find(([ok]) => !ok);
-        html += `<section class="card setup-banner"><b class="sb-title">Falta pouco para a secretária funcionar</b>
-          <span class="sb-sub">${done} de ${list.length} passos feitos. Próximo: ${esc(next[1].charAt(0).toLowerCase() + next[1].slice(1))}.</span>
+        const next = list.find(([ok]) => !ok), ask = next[2] === 'whatsapp' && S.biz.wa_ask; // já pediu: agora é com a equipe
+        html += `<section class="card setup-banner"><b class="sb-title">${ask ? 'Falta só conectar o WhatsApp' : 'Falta pouco para a secretária funcionar'}</b>
+          <span class="sb-sub">${ask ? `Pedido enviado em ${esc(billDm(ask.at))}. A equipe Entre vai chamar você no ${esc(phoneText(S.biz.owner_whatsapp))}${WHEN[ask.when] ? ` ${WHEN[ask.when]}` : ''}.`
+            : `${done} de ${list.length} passos feitos. Próximo: ${esc(next[1].charAt(0).toLowerCase() + next[1].slice(1))}.`}</span>
           <div class="progress"><i style="width:${Math.round((done / list.length) * 100)}%"></i></div>
-          <button type="button" class="btn primary block" data-goto="${next[2]}">Continuar</button>
+          <button type="button" class="btn ${ask ? 'ghost' : 'primary'} block" data-goto="${next[2]}">${ask ? 'Ver o pedido' : 'Continuar'}</button>
           <details class="sb-all"><summary>Ver todos os passos</summary>
           ${list.map(([ok, txt, sec]) => `<button type="button" class="check ${ok ? 'ok' : ''}" data-goto="${sec}"><i>${ok ? '✓' : ''}</i><span>${esc(txt)}</span>${ok ? '' : '<b>›</b>'}</button>`).join('')}</details>
         </section>`;
@@ -3667,8 +3723,7 @@
         </form>
       </details>
       <details class="card set-page" ${sec('whatsapp')}><summary>Conexão com o WhatsApp</summary>
-        ${b.wa_phone_number_id ? '<p><span class="chip ok">Conectado</span> O WhatsApp do negócio está ligado à secretária.</p>'
-          : '<p><span class="chip warn">Ainda não conectado</span></p><p class="hint">A equipe Entre faz essa ligação com você (leva uns 15 minutos, pelo celular). Enquanto isso, você já pode deixar serviços, preços e horários prontos.</p>'}
+        ${b.wa_phone_number_id ? '<p><span class="chip ok">Conectado</span> O WhatsApp do negócio está ligado à secretária.</p>' : `<div id="connectBox">${connectHtml(b)}</div>`}
       </details>
       <details class="card set-page" ${sec('avisos')}><summary>Avisos</summary>
         <form id="avisoForm">
@@ -3715,6 +3770,7 @@
       await loadBizData(); renderTop(); go('inicio');
     });
     // ---- Aparência: prévia ao vivo; só fica salvo ao tocar em "Salvar aparência"
+    bindConnect($('#connectBox', v));
     // ---- Avisos (17/12): chaves salvas no negócio; a notificação também precisa ser ativada em cada celular.
     const avForm = $('#avisoForm');
     drawPushBox($('#pushBox', v));
