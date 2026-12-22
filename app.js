@@ -591,8 +591,10 @@
     pill.innerHTML = `<i></i><span class="pl-long">Secretária${S.biz.wa_phone_number_id ? ' ' : ': '}</span>${botWord()}`;
   }
   // A secretária só responde de verdade com o WhatsApp do negócio conectado.
-  const botOn = () => !!S.biz.wa_phone_number_id && !!S.biz.assistant_enabled && billState().ok;
-  const botWord = () => !S.biz.wa_phone_number_id ? 'falta conectar' : !billState().ok ? 'parada' : S.biz.assistant_enabled ? 'ligada' : 'desligada';
+  // wa_status vazio = ligado na mão pela equipe Entre (como era antes de o dono conectar sozinho).
+  const waState = (b = S.biz) => !b.wa_phone_number_id ? 'none' : b.wa_status || 'connected';
+  const botOn = () => waState() === 'connected' && !!S.biz.assistant_enabled && billState().ok;
+  const botWord = () => waState() === 'none' ? 'falta conectar' : waState() === 'disconnected' ? 'desconectada' : waState() !== 'connected' ? 'conectando' : !billState().ok ? 'parada' : S.biz.assistant_enabled ? 'ligada' : 'desligada';
 
   // ---- Cobrança da assinatura (06/12/2026, desenho aprovado: claude.ai/artifact/9ReBxqw165tjLZBspdVZNM).
   // Cartão automático pelo Mercado Pago (função "cobranca"), 7 dias grátis sem cartão, 3 dias de folga se a cobrança não passar.
@@ -617,6 +619,7 @@
     if (st === 'cancelled') return t(b.paid_until) > n ? { ok: true, stage: 'cancelling', until: b.paid_until } : { ok: false, stage: 'cancelled' };
     return { ok: false, stage: 'blocked' };
   }
+  const trialReused = (b = S.biz) => billState(b).stage === 'trial_over' && new Date(b.trial_ends_at) <= new Date(new Date(b.created_at).getTime() + 60e3);
   const billDm = (iso) => { const p = localParts(new Date(iso), tz()).date; return `${p.slice(8, 10)}/${p.slice(5, 7)}`; };
   // "hoje", "amanhã" ou "na sexta, 11/12" (sem o "na"/"no" quando vem depois de "até": "até sexta, 11/12")
   const billDay = (iso, prep = true) => {
@@ -700,6 +703,10 @@
           <p>A secretária funciona até ${esc(billDm(s.until))}. Depois ela para, e seus dados ficam guardados por 30 dias.</p>
           <button type="button" class="btn primary block" data-bill="plano">Assinar de novo</button></section>`;
       case 'trial_over':
+        // Nunca chegou a ter teste neste negócio: o e-mail ou o número já usou os 7 dias (real/supabase/teste-repetido.sql).
+        if (trialReused(b)) return dark('', 'Você já usou o teste grátis',
+          'Esse e-mail ou esse número de WhatsApp já teve 7 dias grátis no Entre. A secretária responde quando você escolher um plano.',
+          'Escolher plano', 'data-bill="plano"', '<p class="small" style="margin-top:16px">Foi engano? Escreva para entre.atendimento@outlook.com.</p>');
         return dark('', 'Seu teste grátis acabou',
           'A secretária parou de responder. As mensagens novas chegam em Conversas para você responder. Escolhendo um plano, ela volta na hora.',
           'Escolher plano', 'data-bill="plano"');
@@ -796,8 +803,9 @@
 
   $('#botPill').onclick = () => {
     if (!billState().ok) return go('ajustes');
+    if (waState() !== 'connected' && waState() !== 'none') return go('ajustes', { open: 'whatsapp' });
     if (!S.biz.wa_phone_number_id) {
-      return sheet('Falta conectar o WhatsApp', '<p>A secretária começa a responder quando o <b>WhatsApp do negócio</b> estiver conectado ao Entre. A equipe Entre faz essa parte com você.</p><p>Enquanto isso, o link de agendamento e a agenda já funcionam.</p>',
+      return sheet('Falta conectar o WhatsApp', '<p>A secretária começa a responder quando o <b>WhatsApp do negócio</b> estiver conectado ao Entre.</p><p>Enquanto isso, o link de agendamento e a agenda já funcionam.</p>',
         { submitText: 'Ver o WhatsApp do negócio', onSubmit: () => { go('ajustes', { open: 'whatsapp' }); } });
     }
     const on = S.biz.assistant_enabled;
@@ -811,6 +819,181 @@
       if (S.tab === 'inicio' || S.tab === 'ajustes') go(S.tab, { quiet: true });
     } });
   };
+
+  // ---- WhatsApp do negócio (21/12/2026): o dono conecta sozinho o WhatsApp Business que já usa no celular.
+  // Cadastro incorporado da Meta + função "conectar-whatsapp". Desenho: desenho-conectar-whatsapp.html.
+  // Enquanto os IDs da Meta não estiverem cadastrados na função, aparece o texto antigo ("a equipe Entre faz com você").
+  const WA_WORD = { none: 'Falta conectar', connecting: 'Falta terminar', connected: 'Conectado', reconnecting: 'Reconectando', disconnected: 'Desconectado' };
+  const WA_WHY = {
+    PRIMARY_INACTIVITY: 'O WhatsApp Business ficou uns 14 dias sem abrir no celular.',
+    BUSINESS_DOWNGRADE: 'Esse número passou para o WhatsApp comum. Para a secretária responder, ele precisa estar no WhatsApp Business.',
+    CHANGE_NUMBER: 'O número do WhatsApp Business mudou.',
+    COMPANION_INACTIVITY: 'A ligação com o Entre ficou uns 30 dias sem uso.',
+    ACCOUNT_DISCONNECTED: 'A conta do WhatsApp foi apagada ou bloqueada pela Meta.',
+    PELO_ENTRE: 'Você desconectou pelo Entre.',
+    TOKEN: 'A Meta não aceita mais a permissão que você deu ao Entre.',
+  };
+  const WA_BIZ_PHONE = 'No celular: WhatsApp Business › Configurações › Conta › Plataforma comercial › Desconectar.';
+
+  async function waCall(acao, extra = {}) {
+    const { data, error } = await sb.functions.invoke('conectar-whatsapp', { body: { acao, negocio: S.biz.id, ...extra } });
+    if (error) {
+      let msg = '';
+      try { msg = (await error.context?.json())?.erro || ''; } catch { /* resposta sem JSON */ }
+      throw new Error(msg || 'Não consegui falar com a Meta. Tente de novo.');
+    }
+    if (data?.erro) throw new Error(data.erro);
+    return data;
+  }
+
+  // Modelos de mensagem na conta da Meta do negócio (businesses.wa_templates). Sem aprovação, o lembrete não sai.
+  const TPL_WORD = { APPROVED: 'Liberado', PENDING: 'Em análise', IN_APPEAL: 'Em análise', REJECTED: 'Recusado', PAUSED: 'Pausado', DISABLED: 'Bloqueado' };
+  const tplOf = (b, ...ks) => ks.map((k) => b.wa_templates?.[k] || 'FALTA').sort((x, y) => tplRank(y) - tplRank(x))[0]; // o pior deles
+  const tplRank = (s) => (s === 'APPROVED' ? 0 : /^(PENDING|IN_APPEAL)$/.test(s) ? 1 : 2);
+  const TPL_NAME = { lembrete: 'o lembrete da véspera', confirmado: 'a confirmação de horário', cancelado: 'o cancelamento de horário' };
+  function waTplHtml(b) {
+    const caro = Object.keys(TPL_NAME).filter((k) => b.wa_template_cat?.[k] === 'MARKETING').map((k) => TPL_NAME[k]);
+    const lem = tplOf(b, 'lembrete'), avi = tplOf(b, 'confirmado', 'cancelado'), pior = Math.max(tplRank(lem), tplRank(avi));
+    const row = (k, s) => `<div class="kv"><span>${k}</span><b>${esc(TPL_WORD[s] || 'Ainda não enviado')}</b></div>`;
+    return `${row('Lembrete da véspera', lem)}${row('Confirmação e cancelamento', avi)}
+      <p class="hint">${pior === 0 ? 'A Meta cobra essas mensagens no seu cartão. <a href="https://business.facebook.com/wa/manage/home/" target="_blank" rel="noopener">Conferir o cartão na Meta</a>'
+        : 'A Meta precisa liberar o texto dessas mensagens. Até lá, o lembrete não sai, e a confirmação só chega em quem escreveu nas últimas 24 horas.'}</p>
+      ${pior === 2 && b.wa_templates ? '<p class="hint">Se continuar assim amanhã, fale com a equipe Entre.</p>' : ''}
+      ${caro.length ? `<p class="hint">A Meta cobra ${caro.join(', ').replace(/, ([^,]*)$/, ' e $1')} como Marketing, que custa mais por mensagem.</p>` : ''}`;
+  }
+
+  /** Conteúdo de Ajustes › WhatsApp do negócio. `can` = os botões da Meta já podem aparecer. */
+  function waBoxHtml(b, can = false) {
+    const st = waState(b), own = !!b.wa_status; // own = conectado pelo próprio dono
+    const row = (k, v) => `<div class="kv"><span>${k}</span><b>${esc(v)}</b></div>`;
+    if (st === 'connected') {
+      return `<p><span class="chip ok">Conectado</span>${b.wa_display_phone ? ` <b class="tnum">${esc(b.wa_display_phone)}</b>` : ' O WhatsApp do negócio está ligado à secretária.'}</p>
+        ${own ? `${row('Secretária', !billState(b).ok ? 'Parada pelo plano' : b.assistant_enabled ? 'Ligada' : 'Desligada')}
+          ${row('Conversas antigas', { copying: 'Copiando', done: 'Copiadas', declined: 'Não compartilhadas' }[b.wa_history] || 'Não copiadas')}
+          <div id="waTpl">${waTplHtml(b)}</div>
+          <p class="hint">${b.wa_history === 'done' || b.wa_history === 'copying' ? 'Só entram as conversas de quem já é cliente no Entre. ' : ''}Quando você responde pelo celular, a secretária fica 12 horas quieta naquela conversa.</p>
+          <p class="hint">Abra o WhatsApp Business no celular toda semana. Com uns 14 dias sem abrir, a Meta desconecta.</p>
+          <button type="button" class="btn ghost block" data-wa="sair">Desconectar</button>` : ''}`;
+    }
+    const go = (txt, act) => (can ? `<button type="button" class="btn primary block" data-wa="${act}">${txt}</button>`
+      : '<p class="hint">Para conectar, fale com a equipe Entre.</p>');
+    if (st === 'connecting') return `<p><span class="chip warn">Falta terminar</span></p><p>A Meta liberou o número, mas a última parte não passou. Toque para tentar de novo.</p>${go('Terminar conexão', 'terminar')}`;
+    if (st === 'reconnecting') return `<p><span class="chip warn">Reconectando</span></p><p>Você trocou de celular ou instalou o WhatsApp Business de novo. A Meta costuma religar sozinha em alguns minutos. Enquanto isso, a secretária não responde.</p>
+      <p class="hint">Se passar de uma hora, conecte de novo.</p>${go('Conectar de novo', 'conectar')}`;
+    if (st === 'disconnected') return `<p><span class="chip bad">Desconectado</span></p><h3>Seu WhatsApp saiu do Entre</h3><p>${esc(WA_WHY[b.wa_reason] || 'A ligação com a Meta caiu.')} Enquanto isso, a secretária não responde.</p>${go('Conectar de novo', 'conectar')}`;
+    if (!can) return `<div id="connectBox">${connectHtml(b)}</div>`;
+    return `<p>Conecte o número que você já usa. A secretária passa a responder por ele, e você continua usando o WhatsApp Business no celular.</p>
+      <button type="button" class="btn primary block" data-wa="conectar">Conectar meu WhatsApp</button>
+      <h4>Antes de começar</h4>
+      <ol class="wa-steps"><li>Atualize o WhatsApp Business no celular. Se você usa o WhatsApp comum, passe para o Business antes. Número que acabou de passar pode ser recusado: use uns dias e tente de novo.</li>
+        <li>Desligue a mensagem de saudação e a de ausência, para a pessoa não receber duas respostas.</li>
+        <li>Tenha em mãos o login do Facebook. A Meta pede para entrar e aceitar os termos dela.</li>
+        <li>Deixe o celular por perto: vai chegar um código.</li></ol>${billState(b).stage === 'trial_wait' ? '<p class="hint">Os seus 7 dias grátis só começam a contar depois de conectar.</p>' : ''}`;
+  }
+
+  function waBannerHtml() {
+    const st = waState();
+    if (st === 'none' || st === 'connected') return '';
+    return `<div class="banner warn"><b>${st === 'disconnected' ? 'Seu WhatsApp saiu do Entre.' : st === 'reconnecting' ? 'Seu WhatsApp está reconectando.' : 'Falta terminar a conexão do WhatsApp.'}</b> Enquanto isso, a secretária não responde.
+      <button type="button" class="btn small" data-goto="whatsapp">Ver o que fazer</button></div>`;
+  }
+
+  /** O que muda no celular (tabela da Meta conferida em 21/12/2026). Aparece antes de abrir a janela dela. */
+  const WA_CHANGES = `<p><b>O que muda no seu WhatsApp Business:</b></p>
+    <ul class="wa-steps"><li>Lista de transmissão para de funcionar. As que você já tem ficam só para ler.</li>
+      <li>Nas conversas com uma pessoa, não dá mais para usar mensagem temporária, foto de visualização única nem localização em tempo real.</li>
+      <li>O WhatsApp Web e os outros aparelhos saem da conta. Depois é só conectar de novo, menos o WhatsApp para Windows e o de relógio, que param de funcionar.</li></ul>
+    <p>Conversas, grupos, ligações, catálogo e etiquetas continuam como estão no celular.</p>
+    <p>Vamos copiar só as conversas de quem já é seu cliente no Entre. O que você escreve para outras pessoas não fica guardado.</p>
+    <p><b>A secretária responde todo mundo que escrever para esse número</b>, até família e amigos. Para ela parar com alguém, abra a conversa e toque em "Não responder esta pessoa". Ela não lê grupos.</p>
+    <p><b>Abra o WhatsApp Business no celular toda semana.</b> Com uns 14 dias sem abrir, a Meta desconecta.</p>
+    <p><b>Você vai precisar de um cartão na Meta.</b> Ela dá 1.000 respostas da secretária grátis por mês. Depois disso, e nos lembretes e confirmações, cobra no seu cartão. Sem cartão, a secretária para quando as 1.000 acabam.</p>`;
+
+  // SDK do Facebook: só carrega em Ajustes › WhatsApp, e antes do clique (senão o navegador bloqueia a janela).
+  let fbReady = null;
+  function loadFb(cfg) {
+    if (window.FB) return Promise.resolve();
+    fbReady ||= new Promise((ok, bad) => {
+      const s = document.createElement('script');
+      s.src = 'https://connect.facebook.net/pt_BR/sdk.js';
+      s.async = true; s.crossOrigin = 'anonymous';
+      s.onload = () => { window.FB.init({ appId: cfg.app_id, version: cfg.versao, xfbml: false, cookie: false }); ok(); };
+      s.onerror = () => { fbReady = null; bad(new Error('Não consegui abrir a janela da Meta. Se você usa bloqueador de anúncios, desligue e tente de novo.')); };
+      document.head.append(s);
+    });
+    return fbReady;
+  }
+
+  /** Abre a janela da Meta e devolve { code, waba, numero }. Tem que ser chamada direto no clique. */
+  function metaPopup(cfg) {
+    return new Promise((ok, bad) => {
+      let info = null, code = '', timer;
+      const end = (fn, v) => { clearTimeout(timer); window.removeEventListener('message', onMsg); fn(v); };
+      const check = () => { if (code && info) end(ok, { code, ...info }); };
+      function onMsg(ev) {
+        if (!/^https:\/\/([a-z0-9-]+\.)*facebook\.com$/.test(ev.origin)) return;
+        let d; try { d = JSON.parse(ev.data); } catch { return; }
+        if (d?.type !== 'WA_EMBEDDED_SIGNUP') return;
+        // v4 manda waba_id; a v5 manda uma lista em messaging_account_ids.
+        const waba = d.data?.waba_id || d.data?.messaging_account_ids?.[0];
+        if (/^FINISH/.test(d.event) && waba) { info = { waba: String(waba), numero: d.data.phone_number_id ? String(d.data.phone_number_id) : '' }; check(); }
+      }
+      window.addEventListener('message', onMsg);
+      // O FB.login não aceita função async como resposta.
+      window.FB.login((r) => {
+        code = r?.authResponse?.code || '';
+        if (!code) return end(bad, new Error(info ? 'Faltou tocar em Concluir na última tela da Meta. Abra de novo e vá até o fim.' : 'A janela da Meta fechou antes do fim. Nada mudou no seu WhatsApp.'));
+        check();
+        timer = setTimeout(() => end(bad, new Error('A Meta não mandou os dados do número. Tente de novo.')), 5000);
+      }, { config_id: cfg.config_id, response_type: 'code', override_default_response_type: true,
+        extras: { setup: {}, featureType: 'whatsapp_business_app_onboarding', sessionInfoVersion: '3' } });
+    });
+  }
+
+  async function bindWaBox() {
+    const box = $('#waBox');
+    if (!box) return;
+    const redraw = async () => { await reloadBiz(); go('ajustes', { open: 'whatsapp', quiet: true }); };
+    let cfg = null;
+    if (waState() !== 'connected') {
+      const biz = S.biz.id;
+      cfg = await waCall('preparar').catch(() => null); // função ainda não publicada, ou pessoa da equipe: fica o texto antigo
+      if (!document.contains(box) || S.biz.id !== biz) return;
+      if (cfg?.ligado) { box.innerHTML = waBoxHtml(S.biz, true); loadFb(cfg).catch(() => null); }
+    }
+    // Confere os modelos com a Meta e cria os que faltarem. Sem esperar: a tela já está pronta.
+    if (waState() === 'connected' && S.biz.wa_status && (!S.biz.wa_history || tplRank(tplOf(S.biz, 'lembrete', 'confirmado', 'cancelado')))) { // e pede de novo a cópia que falhou
+      const b = S.biz;
+      waCall('modelos').then((r) => {
+        if (!r?.modelos) return;
+        b.wa_templates = r.modelos;
+        b.wa_template_cat = r.categorias || b.wa_template_cat;
+        const el = $('#waTpl', box);
+        if (el && S.biz.id === b.id) el.innerHTML = waTplHtml(b);
+      }).catch(() => null); // pessoa da equipe não pode; fica o que está salvo
+    }
+    const finish = async (r) => {
+      await redraw();
+      if (r.pendente) { toast('A Meta demorou. Toque em "Terminar conexão" daqui a pouco.', 'warn'); return true; }
+      const pago = billState().ok; // o número pode já ter usado o teste grátis em outra conta
+      sheet('WhatsApp conectado', `<p>${pago ? 'A secretária já responde pelo seu número.' : `${trialReused() ? 'Esse número já usou o teste grátis do Entre. ' : ''}<b>A secretária ainda não responde.</b> Escolha um plano em Ajustes para ela começar.`}</p><p>Deixe o WhatsApp Business aberto no celular por alguns minutos, até a cópia das conversas terminar.</p>
+        <p><b>Falta o cartão:</b> sem ele, não saem lembretes nem confirmações, e a secretária para depois de 1.000 respostas no mês. Cadastre um na sua conta da Meta. Fica em Visão geral › Adicionar forma de pagamento.</p>
+        <p><a href="https://business.facebook.com/wa/manage/home/" target="_blank" rel="noopener">Abrir minha conta na Meta</a></p>`);
+      return false; // não fecha: esta janela já é outra
+    };
+    $$('[data-wa]', box).forEach((btn) => { btn.onclick = () => {
+      if (btn.dataset.wa === 'terminar') return busy(btn, async () => finish(await waCall('terminar')));
+      if (btn.dataset.wa === 'sair') {
+        return sheet('Desconectar o WhatsApp?', `<p>A secretária para de responder na hora. Suas conversas e sua agenda continuam no Entre.</p><p>Para sair também do lado da Meta, faça isto depois:</p><p>${WA_BIZ_PHONE}</p>`,
+          { submitText: 'Desconectar', onSubmit: async () => { await waCall('desconectar'); await redraw(); toast('WhatsApp desconectado.', 'warn'); } });
+      }
+      sheet('Conectar meu WhatsApp', WA_CHANGES, { submitText: 'Continuar na Meta', onSubmit: async () => {
+        if (!window.FB) { await loadFb(cfg); throw new Error('A janela da Meta está pronta. Toque em Continuar de novo.'); }
+        const got = await metaPopup(cfg);
+        return finish(await waCall('conectar', got));
+      } });
+    }; });
+  }
 
   // Grade de estilos: cada opção é desenhada com as cores e a fonte do próprio estilo.
   // Primeiro os temas desenhados por ramo (o do ramo do negócio na frente), depois os estilos lisos.
@@ -2001,7 +2184,7 @@
     const p = partsOf(b.starts_at), quando = `${bkSvc(b) ? bkSvc(b) + ', ' : ''}${dayWords(p.date)} às ${p.time}`, nome = b.client_name || b.clients?.name;
     const msg = status === 'confirmed' ? `${hi(nome)} Seu horário está confirmado: ${quando}. Se precisar remarcar, é só responder aqui. Até lá!`
       : `${hi(nome)} Não vai dar para manter o seu horário: ${quando}. Quer escolher outro?${linkOn() ? `\nDá para marcar por aqui: ${bookingUrl(S.biz.booking_slug)}` : ''}`;
-    const form = sheet(status === 'confirmed' ? 'Confirmado. Falta avisar' : 'Cancelado. Falta avisar', `<p><b>${esc(firstName(nome) || 'A pessoa')}</b> ainda não sabe. ${outro ? esc(aviso) : S.biz.wa_phone_number_id ? 'O WhatsApp só deixa a secretária escrever para quem mandou mensagem nas últimas 24 horas.' : 'O WhatsApp do negócio não está conectado, então a secretária não consegue avisar.'}</p>
+    const form = sheet(status === 'confirmed' ? 'Confirmado. Falta avisar' : 'Cancelado. Falta avisar', `<p><b>${esc(firstName(nome) || 'A pessoa')}</b> ainda não sabe. ${outro ? esc(aviso) : waState() === 'connected' ? 'O WhatsApp só deixa a secretária escrever para quem mandou mensagem nas últimas 24 horas.' : 'O WhatsApp do negócio não está conectado, então a secretária não consegue avisar.'}</p>
       <a class="btn primary block" id="tellWa" target="_blank" rel="noopener" href="${waLink(b.clients.phone, msg)}">Avisar pelo meu WhatsApp</a>
       <p class="hint">Abre o seu WhatsApp com a mensagem já escrita.</p>`);
     $('#tellWa', form).addEventListener('click', () => setTimeout(closeSheet, 300));
@@ -2388,7 +2571,7 @@
       [act.length > 0 && act.every((s) => S.links.some((l) => l.service_id === s.id && activeStaff.some((p) => p.id === l.staff_id))), 'Dizer quem faz cada serviço', 'servicos'],
       [S.hours.length > 0, 'Definir os horários de funcionamento', 'horarios'],
       [!!S.biz.owner_whatsapp, 'Informar seu WhatsApp para receber avisos', 'negocio'],
-      [!!S.biz.wa_phone_number_id, 'Conectar o WhatsApp do negócio (a equipe Entre faz com você)', 'whatsapp'],
+      [!!S.biz.wa_phone_number_id, 'Conectar o WhatsApp do negócio', 'whatsapp'],
     ];
   }
 
@@ -2575,6 +2758,7 @@
       html += '<div class="paper">';
       // Cobrança (06/12): fim do teste chegando, cartão recusado ou secretária parada. Vem antes de tudo.
       html += billCardHtml('inicio');
+      html += waBannerHtml();
       // Um aviso só no topo: o que falta para a secretária funcionar (ou, depois, o "termine de configurar").
       const fin = finishList();
       const finDone = fin.filter((x) => x[0]).length;
@@ -2597,7 +2781,7 @@
           <button type="button" class="btn ghost" id="fimLater">Esconder</button></div>
         </section>`;
       }
-      if (!on && S.biz.wa_phone_number_id && billState().ok) html += `<div class="banner warn">A secretária está <b>desligada</b>: ninguém está respondendo automaticamente. Toque em "Secretária desligada", lá em cima, para ligar.</div>`;
+      if (!on && waState() === 'connected' && billState().ok) html += `<div class="banner warn">A secretária está <b>desligada</b>: ninguém está respondendo automaticamente. Toque em "Secretária desligada", lá em cima, para ligar.</div>`;
 
       // Uma coisa de cada vez: pedidos e conversas que precisam da pessoa, um cartão por vez.
       // "Depois" esconde só até sair do app (fica guardado na memória desta tela, não no banco).
@@ -3228,7 +3412,7 @@
   async function viewConvList(opts = {}) {
     const id = S.biz.id;
     const [cv, ms] = await Promise.all([
-      sb.from('conversations').select('id, needs_human, paused_until, last_message_at, clients(name, phone, username)').eq('business_id', id).order('last_message_at', { ascending: false }).limit(100),
+      sb.from('conversations').select('id, needs_human, paused_until, bot_off, last_message_at, clients(name, phone, username)').eq('business_id', id).order('last_message_at', { ascending: false }).limit(100),
       sb.from('messages').select('conversation_id, author, body, created_at').eq('business_id', id).order('created_at', { ascending: false }).limit(500),
     ]);
     const convs = must(cv);
@@ -3250,7 +3434,7 @@
         return `<button type="button" class="row conv ${c.needs_human ? 'need' : ''}" data-conv="${c.id}">
           <span class="avatar">${esc(initials(clientLabel(c.clients)))}</span>
           <span class="grow"><b>${esc(clientLabel(c.clients))}</b><small>${m ? esc((who[m.author] + String(m.body).replace(/^\[foto\]/, '📷 Foto')).slice(0, 90)) : ''}</small></span>
-          <span class="meta"><small>${esc(ago(c.last_message_at))}</small>${c.needs_human ? '<i class="chip warn">Você</i>' : paused ? '<i class="chip muted">Pausada</i>' : ''}</span></button>`;
+          <span class="meta"><small>${esc(ago(c.last_message_at))}</small>${c.needs_human ? '<i class="chip warn">Você</i>' : c.bot_off ? '<i class="chip muted">Sem secretária</i>' : paused ? '<i class="chip muted">Pausada</i>' : ''}</span></button>`;
       }).join('')}</div>` : `<div class="empty">${S.convFilter === 'ajuda' ? 'Nenhuma conversa esperando você. 🎉' : 'Ainda não há conversas. Quando alguém mandar mensagem no WhatsApp do negócio, a conversa aparece aqui.'}</div>`}
       </div>`;
     bindCliSeg();
@@ -3258,11 +3442,19 @@
     $$('[data-conv]').forEach((b) => { b.onclick = () => { S.conv = b.dataset.conv; go('conversas'); }; });
   }
 
+  /** Com ou sem o 55 e o 9, é o mesmo número? */
+  function mesmoNumero(a, b) {
+    const c = (x) => { const d = String(x || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''); return d.length < 10 ? '' : d.slice(0, 2) + d.slice(-8); };
+    return !!c(a) && c(a) === c(b);
+  }
+
   // Erros comuns da Meta em português
   function sendErrorText(e) {
     const s = String(e);
+    if (s.startsWith('desconectado')) return !S.biz?.wa_status ? 'Não deu para falar com o WhatsApp nessa hora. Tente de novo.' : 'Seu WhatsApp está desconectado do Entre. Conecte de novo em Ajustes › WhatsApp do negócio.';
     if (s.includes('131047')) return 'Passou de 24 h desde a última mensagem da pessoa; o WhatsApp bloqueia.';
     if (s.includes('131026')) return 'Esse número não recebe mensagens (pode não ter WhatsApp).';
+    if (s.includes('131042')) return !S.biz?.wa_status ? 'Problema na conta do WhatsApp. Avise a equipe Entre.' : 'Falta um cartão na conta do WhatsApp na Meta, ou ele foi recusado. Veja em Ajustes › WhatsApp do negócio.';
     if (s.includes('131056')) return 'Muitas mensagens seguidas para essa pessoa. Espere um pouco.';
     if (s.includes('131031')) return 'A conta do WhatsApp do negócio está bloqueada ou restrita pela Meta. Avise a equipe Entre.';
     if (/^(190|10|200)\b/.test(s)) return 'Problema na conexão com o WhatsApp. Avise a equipe Entre.';
@@ -3271,7 +3463,7 @@
 
   async function viewThread(opts = {}) {
     const [cv, ms] = await Promise.all([
-      sb.from('conversations').select('id, client_id, needs_human, paused_until, clients(name, phone, username)').eq('id', S.conv).single(),
+      sb.from('conversations').select('id, client_id, needs_human, paused_until, bot_off, clients(name, phone, username)').eq('id', S.conv).single(),
       sb.from('messages').select('id, author, body, created_at, send_error').eq('conversation_id', S.conv).order('created_at', { ascending: false }).limit(200),
     ]);
     const c = must(cv);
@@ -3299,21 +3491,25 @@
       </div>
       <div class="thread-tools">
         ${c.needs_human ? '<div class="banner warn">A secretária pediu sua ajuda nesta conversa. <button type="button" class="btn small" id="resolve">Resolvido</button></div>' : ''}
-        ${paused ? `<div class="banner">Secretária em silêncio aqui até ${esc(whenLabel(c.paused_until))}. <button type="button" class="btn small" id="resume">Devolver para a secretária</button></div>`
+        ${c.bot_off ? '<div class="banner">A secretária não responde esta pessoa. <button type="button" class="btn small" id="botOn">Voltar a responder</button></div>'
+          : paused ? `<div class="banner">Secretária em silêncio aqui até ${esc(whenLabel(c.paused_until))}. <button type="button" class="btn small" id="resume">Devolver para a secretária</button></div>`
           : '<button type="button" class="btn small ghost" id="pause">Assumir esta conversa (secretária fica quieta 12 h)</button>'}
+        ${c.bot_off ? '' : '<button type="button" class="btn small ghost" id="botOff">Não responder esta pessoa</button>'}
       </div>
       <div class="thread" id="thread">${bubbles || '<p class="muted center">Sem mensagens.</p>'}</div>
       <form id="composer" class="composer">
         ${expired ? `<p class="hint">Passaram 24 h desde a última mensagem da pessoa: o WhatsApp não deixa responder por aqui. ${phone ? `<a href="${waLink(phone)}" target="_blank" rel="noopener">Chamar pelo seu WhatsApp</a>` : ''}</p>` : ''}
         <div class="compose-row"><textarea name="texto" rows="1" maxlength="4000" placeholder="Escreva sua resposta…">${esc(draft)}</textarea>
         <button type="submit" class="btn primary">Enviar</button></div>
-        <small class="hint">Quando você responde, a secretária fica em silêncio nesta conversa por 12 h.</small>
+        ${c.bot_off ? '' : '<small class="hint">Quando você responde, a secretária fica em silêncio nesta conversa por 12 h.</small>'}
       </form>`;
     if (!opts.keepScroll) $('#thread').lastElementChild?.scrollIntoView?.({ block: 'end' });
     $('#back').onclick = () => { S.conv = null; go('conversas'); };
     const upd = async (patch, msg) => { must(await sb.from('conversations').update(patch).eq('id', c.id)); toast(msg, 'ok'); go('conversas', { quiet: true }); };
     $('#resolve')?.addEventListener('click', (e) => busy(e.target, () => upd({ needs_human: false }, 'Marcado como resolvido.')));
     $('#resume')?.addEventListener('click', (e) => busy(e.target, () => upd({ paused_until: null }, 'A secretária voltou a responder aqui.')));
+    $('#botOff')?.addEventListener('click', (e) => busy(e.target, () => upd({ bot_off: true, needs_human: false }, 'A secretária não responde mais esta pessoa.')));
+    $('#botOn')?.addEventListener('click', (e) => busy(e.target, () => upd({ bot_off: false, paused_until: null }, 'A secretária voltou a responder esta pessoa.')));
     $('#pause')?.addEventListener('click', (e) => busy(e.target, () => upd({ paused_until: new Date(Date.now() + 12 * 3600e3).toISOString() }, 'Você assumiu. A secretária fica quieta por 12 h.')));
     const ta = $('#composer textarea');
     ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 160) + 'px'; };
@@ -3610,7 +3806,7 @@
       ]],
       ['Secretária', [
         ['secretaria', 'Jeito da secretária', `${b.assistant_enabled ? 'Ligada' : 'Desligada'} · ${b.auto_confirm ? 'confirma sozinha' : 'você confirma os pedidos'}`, !b.assistant_enabled, '<path d="M4 5h16v11H9l-5 4z"/><path d="M9 10.5h.01M12 10.5h.01M15 10.5h.01"/>'],
-        ['whatsapp', 'WhatsApp do negócio', b.wa_phone_number_id ? 'Conectado' : 'Falta conectar', !b.wa_phone_number_id, '<path d="M5 19l2-4a8 8 0 1 1 3 3z"/>'],
+        ['whatsapp', 'WhatsApp do negócio', WA_WORD[waState(b)], waState(b) !== 'connected', '<path d="M5 19l2-4a8 8 0 1 1 3 3z"/>'],
       ]],
       ['Para os clientes', [
         ['link', 'Link de agendamento', b.booking_link_enabled ? 'Ligado' : 'Desligado', false, '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'],
@@ -3634,7 +3830,7 @@
         ${hero({ title: 'Ajustes', art: ART.shop, bottom: `<div class="hero-biz"><span class="hero-av big">${bizAvatar()}</span><span><b>${esc(b.name)}</b><small>${esc(KINDS[b.kind]?.label || 'Meu negócio')}</small></span></div>` })}
         <div class="paper">
         <div class="bot-card"><span class="bot-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 012 2v9a2 2 0 01-2 2H10l-5 4v-4H4a2 2 0 01-2-2V6a2 2 0 012-2z"/><circle cx="8" cy="10.5" r="1.3"/><circle cx="12" cy="10.5" r="1.3"/><circle cx="16" cy="10.5" r="1.3"/></svg></span>
-          <span class="grow"><b>Secretária</b><small>${!b.wa_phone_number_id ? 'Começa quando o WhatsApp do negócio for conectado' : !billState().ok ? 'Parada: veja o plano logo abaixo' : b.assistant_enabled ? 'Respondendo no WhatsApp' : 'Desligada: ninguém responde sozinho'}</small></span>
+          <span class="grow"><b>Secretária</b><small>${waState(b) === 'none' ? 'Começa quando o WhatsApp do negócio for conectado' : waState(b) !== 'connected' ? 'Parada: o WhatsApp do negócio está desconectado' : !billState().ok ? 'Parada: veja o plano logo abaixo' : b.assistant_enabled ? 'Respondendo no WhatsApp' : 'Desligada: ninguém responde sozinho'}</small></span>
           <button type="button" class="ios-switch${botOn() ? ' on' : ''}" data-bot aria-pressed="${botOn() ? 'true' : 'false'}" aria-label="${b.assistant_enabled ? 'Desligar' : 'Ligar'} a secretária"><i></i></button></div>
         ${billCardHtml('ajustes')}
         ${usageHtml}
@@ -3723,7 +3919,7 @@
         </form>
       </details>
       <details class="card set-page" ${sec('whatsapp')}><summary>Conexão com o WhatsApp</summary>
-        ${b.wa_phone_number_id ? '<p><span class="chip ok">Conectado</span> O WhatsApp do negócio está ligado à secretária.</p>' : `<div id="connectBox">${connectHtml(b)}</div>`}
+        <div id="waBox">${waBoxHtml(b)}</div>
       </details>
       <details class="card set-page" ${sec('avisos')}><summary>Avisos</summary>
         <form id="avisoForm">
@@ -3731,7 +3927,7 @@
           ${b.plan === 'max' ? `<label class="switch"><input type="checkbox" name="notify_push" ${b.notify_push !== false ? 'checked' : ''}><span>Notificação no celular</span></label>
           <div id="pushBox" class="push-box" style="margin:0 0 14px"></div>` : ''}
           <label class="switch"><input type="checkbox" name="notify_whatsapp" ${b.notify_whatsapp !== false ? 'checked' : ''}><span>Mensagem no meu WhatsApp</span></label>
-          <p class="hint">${b.owner_whatsapp ? `Vai para ${esc(phoneText(b.owner_whatsapp))}. Para trocar, veja em Dados do negócio. ${b.wa_phone_number_id ? 'O WhatsApp só entrega se você escreveu para o número do negócio nas últimas 24 horas.' : 'Começa a chegar quando o WhatsApp do negócio for conectado.'}` : '<span class="err">Falta o seu número.</span> Coloque em Dados do negócio › Seu WhatsApp.'}</p>
+          <p class="hint">${b.owner_whatsapp ? `Vai para ${esc(phoneText(b.owner_whatsapp))}. Para trocar, veja em Dados do negócio. ${mesmoNumero(b.owner_whatsapp, b.wa_display_phone) ? '<span class="err">É o mesmo número da secretária, e o WhatsApp não manda mensagem para ele mesmo.</span> Para receber avisos, coloque outro número em Dados do negócio.' : waState(b) === 'connected' ? 'O WhatsApp só entrega se você escreveu para o número do negócio nas últimas 24 horas.' : 'Começa a chegar quando o WhatsApp do negócio for conectado.'}` : '<span class="err">Falta o seu número.</span> Coloque em Dados do negócio › Seu WhatsApp.'}</p>
           ${b.plan === 'max' ? `<label class="switch"><input type="checkbox" name="notify_daily" ${b.notify_daily !== false ? 'checked' : ''}><span>Resumo do dia às 20h</span></label>
           <p class="hint">Quanto entrou hoje, faltas e cancelamentos, e como está amanhã. Os números vêm da sua agenda.</p>`
             : `<div class="banner"><b>No plano Max, tem mais:</b> notificação no celular na hora e, às 20h, o resumo do dia com quanto entrou e como está amanhã.
@@ -3756,6 +3952,7 @@
       $('#setHead .hero-title', v).textContent = TITLES[k] || '';
       $$('details.set-page', v).forEach((d) => { const on = d.dataset.sec === target; d.hidden = !on; if (on) d.open = true; });
       if (target === 'negocio') $('#bizForm', v).dataset.part = k === 'secretaria' ? 'secretaria' : 'negocio';
+      if (k === 'whatsapp') bindWaBox();
       window.scrollTo(0, 0);
     };
     $$('[data-set-open]', v).forEach((btn) => { btn.onclick = () => showPage(btn.dataset.setOpen); });
@@ -3772,6 +3969,7 @@
     // ---- Aparência: prévia ao vivo; só fica salvo ao tocar em "Salvar aparência"
     bindConnect($('#connectBox', v));
     // ---- Avisos (17/12): chaves salvas no negócio; a notificação também precisa ser ativada em cada celular.
+    if (page === 'whatsapp') bindWaBox();
     const avForm = $('#avisoForm');
     drawPushBox($('#pushBox', v));
     $('#avisoMax', v)?.addEventListener('click', () => planSheet());

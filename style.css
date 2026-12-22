@@ -564,6 +564,7 @@ legend { font-size: .9rem; font-weight: 600; padding: 0 .3rem; }
 .thread-head .grow { flex: 1; min-width: 0; }
 .thread-head b, .thread-head small { display: block; }
 .thread-tools { margin-bottom: 8px; }
+.thread-tools > .btn { display: block; width: 100%; margin: 0 0 8px; }
 .thread { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 12px; }
 .day-sep { align-self: center; font-size: .75rem; color: var(--muted); background: var(--chip-muted); border-radius: 999px; padding: .1rem .7rem; margin: 6px 0; }
 .msg { max-width: 82%; padding: .5rem .75rem .35rem; border-radius: 16px; box-shadow: var(--shadow); }
@@ -2030,3 +2031,12 @@ html .card.bill-card.warm { background: #FFF6EC; border-color: #F7C99B; }
 html .card.bill-card.dark h3 { color: #fff; }
 html .card.bill-card.warm h3 { color: #2A1806; }
 :root[data-mode="dark"] .card.bill-card.warm h3 { color: #FFE9D2; }
+
+/* Ajustes › WhatsApp do negócio (21/12) */
+#waBox .kv { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line, #E6E1D6); }
+#waBox .btn.block { margin-top: 12px; }
+#waBox .hint { margin-top: 12px; }
+#waBox h4 { margin: 20px 0 0; }
+#waBox h3 { margin-top: 10px; }
+.wa-steps { margin: 6px 0 14px; padding-left: 1.25em; }
+.wa-steps li { margin: 0 0 8px; line-height: 1.45; }
