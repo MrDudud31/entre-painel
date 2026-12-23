@@ -284,13 +284,14 @@
   const PAY = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', outro: 'Outro' };
   /** Ainda falta receber: nem pago, nem descontado de um pacote. */
   const unpaid = (b) => !b.package_id && (!b.paid_at || soSinal(b));
-  /** Entrou só o sinal: o atendimento continua valendo o preço inteiro, e falta receber o resto. Sem isto, o faturamento saía menor. */
-  const soSinal = (b) => !!b.deposit_cents && !!b.paid_at && !b.package_id && !b.part1_at && b.paid_cents === b.deposit_cents && b.price_cents > b.paid_cents;
+  /** Entrou só o sinal: o atendimento continua valendo o preço inteiro, e falta receber o resto. Sem isto, o faturamento saía menor.
+   *  É sinal o que o link ou a secretária pediu e, também, o que o dono anotou antes do horário e não cobre o preço (23/12: esse sumia do "A receber"). */
+  const soSinal = (b) => !!b.paid_at && !b.package_id && !b.part1_at && b.paid_cents > 0 && (b.price_cents == null || b.price_cents > b.paid_cents) && (b.paid_cents === b.deposit_cents || new Date(b.paid_at) < new Date(b.starts_at));
   /** Como pagou: "Pix", ou "Pix + Dinheiro" quando o sinal e o resto entraram de formas diferentes. */
   const payName = (m) => PAY[m] || (m === 'vale' ? 'Vale-presente' : '');
   const payHow = (b) => [...new Set([b.part1_at ? payName(b.part1_method) : '', payName(b.paid_method)])].filter(Boolean).join(' + ');
-  const owed = (b) => (b.price_cents || 0) - (soSinal(b) ? b.paid_cents : 0);
-  const charged = (b) => (b.paid_at && !soSinal(b) ? b.paid_cents || 0 : b.price_cents || 0);
+  const owed = (b) => Math.max(0, (b.price_cents || 0) - (soSinal(b) ? b.paid_cents : 0));
+  const charged = (b) => (b.paid_at && (!soSinal(b) || b.price_cents == null) ? b.paid_cents || 0 : b.price_cents || 0);
   const centsIn = (c) => (c == null ? '' : (c / 100).toFixed(2).replace('.', ','));
   /** Valor digitado ("50", "49,90", "R$ 1.200") em centavos; aceita 0 (cortesia). null = vazio/ inválido. */
   const parseMoney = (v) => {
@@ -2752,7 +2753,7 @@
           if (st === 'cancelled' && !confirm('Cancelar este horário?')) return;
           must(await sb.from('bookings').update({ status: st }).eq('id', b.id));
           // Atendimento feito e ainda não pago: já pergunta quanto recebeu (dá para pular)
-          if (st === 'done' && !b.package_id && (!b.paid_at || onlyDeposit(b))) {
+          if (st === 'done' && !b.package_id && (!b.paid_at || soSinal(b))) {
             const pk = await usablePackage(b);
             S.ins = null;
             go(S.tab, { quiet: true, keepScroll: true });
@@ -2947,15 +2948,14 @@
   async function depositPaid(b) {
     must(await sb.from('bookings').update({ paid_cents: b.deposit_cents, paid_method: 'pix', paid_at: new Date().toISOString() }).eq('id', b.id).is('paid_at', null));
   }
-  /** Só o sinal foi registrado: no fim do atendimento falta o resto. */
-  const onlyDeposit = (b) => !!b.paid_at && !b.part1_at && b.price_cents != null && b.paid_cents < b.price_cents;
+
   // ---------- Recibo pelo WhatsApp (23/12): mensagem pronta, no WhatsApp de quem está usando o app.
   const diaDe = (iso) => { const d = partsOf(iso).date; return `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`; };
   const receiptEnd = () => `\n\nAgradecemos a preferência! ${S.biz.name}\nEste recibo não é nota fiscal.`;
   function receiptMsg(b) {
     const o = [bkSvc(b) || 'atendimento', staffName(b.staff_id) ? `com ${staffName(b.staff_id)}` : ''].filter(Boolean).join(' '), quando = `${diaDe(b.starts_at)} às ${partsOf(b.starts_at).time}`, forma = (m) => (m === 'vale' ? ' com vale-presente' : m === 'outro' || !PAY[m] ? '' : ` no ${PAY[m] === 'Dinheiro' ? 'dinheiro' : PAY[m] === 'Cartão' ? 'cartão' : 'Pix'}`);
     const nome = firstName(b.client_name || b.clients?.name), falta = owed(b);
-    const valor = soSinal(b) ? `Sinal recebido: ${brl(b.paid_cents)}${forma(b.paid_method)}, em ${diaDe(b.paid_at)}\nFalta pagar no dia: ${brl(falta)}`
+    const valor = soSinal(b) ? `Sinal recebido: ${brl(b.paid_cents)}${forma(b.paid_method)}, em ${diaDe(b.paid_at)}${b.price_cents == null ? '' : `\nFalta pagar no dia: ${brl(falta)}`}`
       : b.part1_at ? `Total recebido: ${brl(b.paid_cents)}\n${brl(b.part1_cents)}${forma(b.part1_method)}, em ${diaDe(b.part1_at)}\n${brl(b.paid_cents - b.part1_cents)}${forma(b.paid_method)}, em ${diaDe(b.paid_at)}` : `Valor recebido: ${brl(b.paid_cents)}${forma(b.paid_method)}, em ${diaDe(b.paid_at)}`;
     return `*Recibo*${nome ? ` · ${nome}` : ''}\n${o}, ${quando}\n${valor}${receiptEnd()}`;
   }
@@ -2998,10 +2998,10 @@
   }
 
   function openPayment(b, { justDone = false, back = null } = {}) {
-    if (b.paid_at && b.paid_method === 'vale' && !((justDone && onlyDeposit(b)) || (soSinal(b) && attended(b)))) return paidByGift(b, back);
-    const last = store.get('payMethod'), resto = (justDone && onlyDeposit(b)) || (soSinal(b) && attended(b));
+    const last = store.get('payMethod'), resto = soSinal(b) && attended(b); // com preço "sob consulta", quanto falta só o dono sabe
+    if (b.paid_at && b.paid_method === 'vale' && !resto) return paidByGift(b, back);
     const sel = (!resto && b.paid_method) || (PAY[last] ? last : 'pix');
-    const val = resto ? Math.max(0, (b.price_cents || 0) - b.paid_cents) : b.paid_at ? b.paid_cents - (b.part1_cents || 0) : b.price_cents;
+    const val = resto ? (b.price_cents == null ? null : Math.max(0, b.price_cents - b.paid_cents)) : b.paid_at ? b.paid_cents - (b.part1_cents || 0) : b.price_cents;
     const what = [bkSvc(b), staffName(b.staff_id)].filter(Boolean).join(' · ');
     const form = sheet(justDone ? 'Atendimento feito ✓' : b.paid_at ? 'Pagamento' : 'Receber pagamento', `
       <p class="pay-who"><b>${esc(bookingName(b))}</b><small>${esc(what)}${what ? ' · ' : ''}${esc(whenLabel(b.starts_at))}</small></p>
@@ -3166,7 +3166,7 @@
         <div><b>${esc(money(toGetSum))}</b><small>a receber (${toGet.length} atendido${toGet.length === 1 ? '' : 's'})</small></div>
         <div><b>${esc(money(comingSum))}</b><small>${isToday ? 'ainda na agenda hoje' : 'não atendido'}</small></div>
       </div>
-      ${toGet.length ? `<h4>A receber</h4>${toGet.map((b) => line(b, `<div class="actions"><b class="amt">${esc(brl(soSinal(b) ? owed(b) : b.price_cents))}</b><button type="button" class="btn small primary" data-pay="${b.id}">Receber</button></div>`)).join('')}` : ''}
+      ${toGet.length ? `<h4>A receber</h4>${toGet.map((b) => line(b, `<div class="actions"><b class="amt">${esc(brl(soSinal(b) && b.price_cents != null ? owed(b) : b.price_cents))}</b><button type="button" class="btn small primary" data-pay="${b.id}">Receber</button></div>`)).join('')}` : ''}
       ${paid.length ? `<h4>Recebido</h4>${paid.map((b) => line(b, `<div class="actions"><span class="paid amt">${b.parte ? `${b.parte} ` : ''}${esc(money(b.paid_cents))} · ${esc(PAY[b.paid_method] || '')}</span></div>`)).join('')}` : ''}
       ${vendidos.length ? `<h4>${vendidos.every((x) => x.vale) ? 'Vales-presente vendidos' : vendidos.some((x) => x.vale) ? 'Pacotes e vales vendidos' : 'Pacotes vendidos'}</h4>${vendidos.map((x) => `<div class="pend"><div class="pend-info"><b>${esc(clientLabel(x.clients))}</b><small>${esc(x.name)}</small></div><div class="actions"><span class="paid amt">${esc(money(x.paid_cents))} · ${esc(PAY[x.paid_method] || '')}</span></div></div>`).join('')}` : ''}
       ${avulsas.length ? `<h4>Vendas avulsas</h4>${avulsas.map((x) => `<div class="com-row"><span><b>${esc(x.what)}</b><small>${esc([x.kind === 'gorjeta' ? `para ${staffName(x.staff_id)}` : '', PAY[x.method]].filter(Boolean).join(' · '))}</small></span><b>${esc(money(x.cents))}</b><button type="button" class="icon-btn" data-sx="${x.id}" aria-label="Remover ${esc(x.what)}">✕</button></div>`).join('')}` : ''}
