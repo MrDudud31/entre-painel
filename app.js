@@ -393,6 +393,30 @@
   }
   const must = ({ data, error }) => { if (error) throw new Error(friendly(error)); return data; };
 
+  /** O banco ainda não tem esta tabela ou coluna (site novo, banco antigo): segue sem ela. Qualquer outra falha aparece na tela: calada, o caixa
+   *  mostrava menos dinheiro do que entrou quando a internet derrubava só uma das leituras (23/12). */
+  const semTabela = (e) => /^(42P01|42703|PGRST20[45])$/.test(e?.code || '') || /não existe|does not exist|schema cache/i.test(e?.message || '');
+  function ouVazio({ data, error }) {
+    if (!error) return data;
+    if (!semTabela(error)) throw new Error(friendly(error));
+    console.warn('o banco ainda não tem isto', error); return [];
+  }
+  /** Código novo de uma linha. iPhone antigo (antes do iOS 15.4) não tem crypto.randomUUID. */
+  const newId = () => crypto.randomUUID?.() || '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
+  /** A linha com este código já está no banco: a tentativa de antes gravou, e só a resposta se perdeu no caminho. */
+  const jaGravou = (r) => r.error?.code === '23505' && /_pkey/.test(r.error.message);
+  /** Dinheiro grava uma vez só (23/12). Com sinal ruim a tela dizia "Sem internet. Tente de novo.", a pessoa tocava outra vez e a venda dobrava.
+   *  O id nasce com a janela e é o mesmo em todas as tentativas: se já existe, a linha de antes sai e fica esta. */
+  async function putOnce(table, row) {
+    let r = await sb.from(table).insert(row);
+    if (jaGravou(r)) { await sb.from(table).delete().eq('id', row.id); r = await sb.from(table).insert(row); }
+    if (!jaGravou(r)) must(r); // a equipe não apaga venda: a primeira já vale
+  }
+  /** Já gravou. Se a internet falhar só para atualizar a tela, fecha a janela: aberta, com "Tente de novo", a pessoa gravava de novo (23/12). */
+  async function saved(next) {
+    try { await next(); } catch (e) { console.warn('gravou, mas não atualizou a tela', e); closeSheet(); toast('Guardado ✅ Só não consegui atualizar a tela. Veja de novo quando a internet voltar.', 'warn'); }
+  }
+
   /** O Supabase devolve no máximo 1.000 linhas por consulta, mesmo pedindo mais, e não avisa. 22/12: com uns 2 meses de uso, o
    *  relatório, as comissões e "quem sumiu" sairiam errados. Aqui busca de mil em mil até acabar. `make` monta a consulta a cada
    *  página e precisa de ordem fixa (.order('id') no fim), senão uma linha repete ou some entre as páginas. */
@@ -781,8 +805,7 @@
       sb.from('opening_hours').select('*').eq('business_id', id),
       sb.from('special_days').select('day, ranges, staff_ids').eq('business_id', id).gte('day', addDays(today(), -92)).order('day').limit(500),
     ]);
-    if (special.error) console.warn('dias especiais indisponíveis', special.error);
-    S.special = special.data || [];
+    S.special = ouVazio(special);
     S.services = must(services); S.staff = must(staff); S.hours = must(hours);
     S.eu = isOwner() ? null : ((await sb.rpc('equipe_eu', { p_negocio: id })).data || [])[0] || { nome: '' }; // quem sou eu na equipe: nome, profissional e a minha porcentagem
     S.links = S.staff.length ? must(await sb.from('staff_services').select('staff_id, service_id, price_cents, duration_min').in('staff_id', S.staff.map((p) => p.id))) : [];
@@ -2194,7 +2217,7 @@
   }
   async function finishOnboarding(W, { enter = true } = {}) {
     // O id do negócio é um só por tentativa: se algo falhar no meio, o negócio parcial é apagado e dá para tentar de novo.
-    const id = (W.bizId ||= crypto.randomUUID());
+    const id = (W.bizId ||= newId());
     const pixKey = W.pays.pix && W.pixKey ? W.pixKey.slice(0, 77) : null;
     const pixCity = pixKey && W.pixCity.trim().length >= 2 ? W.pixCity.trim().slice(0, 15) : null;
     must(await sb.from('businesses').insert({
@@ -2714,7 +2737,7 @@
       if (!pk || !form.isConnected) return;
       $('.stack', form).insertAdjacentHTML('afterbegin', `<button type="button" class="btn block" id="usePack">Descontar do pacote (${esc(leftTxt(pk.left))})</button>`);
       $('#usePack', form).onclick = (e) => busy(e.currentTarget, async () => { await setPackage(b, pk); toast(`Descontado do pacote. ${leftTxt(pk.left - 1, true)}.`, 'ok'); pronto(null, 'pack'); });
-    });
+    }).catch((e) => console.warn('pacote', e)); // aqui é só o atalho; em "Atendimento feito" a falha aparece
     const pronto = (falta, a) => {
       S.ins = null; closeSheet(); go(S.tab, { quiet: true, keepScroll: true });
       const espera = () => { if (a === 'cancelled' && !past) offerWaitlist(b); };
@@ -2979,7 +3002,7 @@
     const usado = b.paid_cents - (b.part1_cents || 0), form = sheet('Pagamento', `<p class="pay-who"><b>${esc(bookingName(b))}</b><small>${esc(bkSvc(b))} · ${esc(whenLabel(b.starts_at))}</small></p>
       <div class="com-row"><span><b>Vale-presente</b><small>${esc(whenLabel(b.paid_at))}</small></span><b>${esc(money(usado))}</b></div>${b.part1_at ? `<div class="com-row"><span><b>${esc(payName(b.part1_method))}</b><small>${esc(whenLabel(b.part1_at))}</small></span><b>${esc(money(b.part1_cents))}</b></div>` : ''}
       <p class="hint">Desfazer devolve o saldo para o vale.</p><button type="button" class="btn ghost block" id="unGift">Desfazer o vale</button>`);
-    $('#unGift', form).onclick = (e) => busy(e.currentTarget, async () => { if (!confirm(`Devolver ${money(usado)} para o vale?`)) return; must(await sb.from('bookings').update(semVale(b)).eq('id', b.id)); toast('O saldo voltou para o vale.', 'ok'); go(S.tab, { quiet: true, keepScroll: true }); if (back) back(); else closeSheet(); });
+    $('#unGift', form).onclick = (e) => busy(e.currentTarget, async () => { if (!confirm(`Devolver ${money(usado)} para o vale?`)) return; must(await sb.from('bookings').update(semVale(b)).eq('id', b.id)); toast('O saldo voltou para o vale.', 'ok'); go(S.tab, { quiet: true, keepScroll: true }); if (back) await saved(back); else closeSheet(); });
   }
   function useGift(b, { justDone, back }) {
     const form = sheet('Usar vale-presente', `<p class="pay-who"><b>${esc(bookingName(b))}</b><small>${esc(bkSvc(b))} · ${esc(brl(owed(b)))}</small></p>
@@ -2992,7 +3015,7 @@
       }
       const v = await chama(false); toast(`Vale usado: ${money(v.usa)} ✅${v.falta ? ` · falta receber ${money(v.falta)}` : ''}`, v.falta ? 'warn' : 'ok'); go(S.tab, { quiet: true, keepScroll: true });
       if (v.falta && (justDone || attended(b))) { const novo = must(await sb.from('bookings').select(BOOK_SEL).eq('id', b.id).single()); openPayment(novo, { back, justDone }); return false; }
-      if (back) { back(); return false; }
+      if (back) { await saved(back); return false; }
     } });
     form.codigo.oninput = () => { form._visto = ''; $('#giftInfo', form).innerHTML = ''; $('[type=submit]', form).textContent = 'Conferir'; };
   }
@@ -3022,14 +3045,14 @@
       store.set('payMethod', method);
       toast(`Recebido ${money(cents)} · ${PAY[method]} ✅`, 'ok');
       go(S.tab, { quiet: true, keepScroll: true });
-      if (back) { back(); return false; }
+      if (back) { await saved(back); return false; }
     } });
     $('#unpay', form)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
       if (!confirm('Desfazer este pagamento?')) return;
       must(await sb.from('bookings').update(b.paid_method === 'vale' ? semVale(b) : b.part1_at ? { paid_cents: b.part1_cents, paid_method: b.part1_method, paid_at: b.part1_at, part1_cents: null, part1_method: null, part1_at: null } : { paid_cents: null, paid_method: null, paid_at: null }).eq('id', b.id));
       toast('Pagamento desfeito.', 'ok');
       go(S.tab, { quiet: true, keepScroll: true });
-      if (back) back(); else closeSheet();
+      if (back) await saved(back); else closeSheet();
     }));
     $('#useGift', form)?.addEventListener('click', () => useGift(b, { justDone, back }));
     $('#payLater', form)?.addEventListener('click', () => { toast('Ok, fica em "A receber" no caixa do dia.'); closeSheet(); });
@@ -3114,7 +3137,7 @@
       if (x.left_cents > x.counted_cents) throw new Error('O troco não pode ser maior do que o que tem na gaveta.');
       delete x.erro;
       must(await sb.from('cash_closings').upsert({ business_id: S.biz.id, day: date, ...x, note: form.nota.value.trim(), closed_at: new Date().toISOString() }, { onConflict: 'business_id,day' }));
-      toast(`Caixa fechado. ${diffTxt(cashDiff(x))}`, cashDiff(x) < 0 ? 'warn' : 'ok'); depois(); return false;
+      toast(`Caixa fechado. ${diffTxt(cashDiff(x))}`, cashDiff(x) < 0 ? 'warn' : 'ok'); await saved(depois); return false;
     } });
     const conta = () => {
       const le = (n) => parseMoney(form[n].value);
@@ -3177,10 +3200,10 @@
       ${fech ? `<button type="button" class="btn ghost block" id="closeDay">${fechado ? 'Refazer o fechamento' : 'Fechar o caixa'}</button>` : ''}
       <p class="hint">Para registrar: toque no atendimento › "Receber pagamento". Quando você marca "Atendimento feito", o app já pergunta quanto recebeu.</p>`;
     const form = sheet('Caixa do dia', body);
-    const reopen = () => openCash(date).catch(fatal);
+    const reopen = () => openCash(date); // quem grava chama com saved()
     $('#closeDay', form)?.addEventListener('click', (e) => busy(e.currentTarget, () => closeCash(date, dinheiro, fech, reopen)));
     $('#addSale', form).onclick = (e) => busy(e.currentTarget, () => newSale(date, reopen));
-    $$('[data-sx]', form).forEach((b) => { b.onclick = () => { const x = avulsas.find((y) => y.id === b.dataset.sx); if (confirm(`Remover "${x.what}" (${money(x.cents)}) do caixa?`)) busy(b, async () => { must(await sb.from('sales').delete().eq('id', x.id)); toast('Venda removida.', 'ok'); if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true }); reopen(); }); }; });
+    $$('[data-sx]', form).forEach((b) => { b.onclick = () => { const x = avulsas.find((y) => y.id === b.dataset.sx); if (confirm(`Remover "${x.what}" (${money(x.cents)}) do caixa?`)) busy(b, async () => { must(await sb.from('sales').delete().eq('id', x.id)); toast('Venda removida.', 'ok'); if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true }); await saved(reopen); }); }; });
     $$('[data-pay]', form).forEach((el) => { el.onclick = () => openPayment(S.bk.get(el.dataset.pay), { back: reopen }); });
     $$('[data-cash]', form).forEach((el) => { el.onclick = () => { el.disabled = true; openCash(el.dataset.cash).catch(fatal); }; });
   }
@@ -3623,7 +3646,7 @@
       const le = (k) => { const t = String(f.get(k) || '').replace('%', '').replace(',', '.').trim(); if (!t) return null; const n = Number(t); if (!(n >= 0 && n <= 20)) throw new Error('A taxa precisa ser um número de 0 a 20.'); return Math.round(n * 100) / 100 || null; };
       const muda = { card_fee_pct: le('cartao'), pix_fee_pct: le('pix') };
       must(await sb.from('businesses').update(muda).eq('id', S.biz.id)); Object.assign(S.biz, muda);
-      toast('Taxa guardada ✅', 'ok'); if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true }); depois(); return false;
+      toast('Taxa guardada ✅', 'ok'); if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true }); await saved(depois); return false;
     } });
   }
 
@@ -3667,7 +3690,7 @@
     $$('[data-despaga]', form).forEach((b) => { b.onclick = () => { const p = pays.find((x) => x.id === b.dataset.despaga); if (confirm(`Desfazer o pagamento de ${money(p.cents)}?`)) busy(b, async () => { must(await sb.from('commission_payments').delete().eq('id', p.id)); toast('Pagamento desfeito.', 'ok'); await openPayouts(ym); }); }; });
   }
   function payStaff(r, ym) {
-    const last = store.get('payMethod'), sel = PAY[last] ? last : 'pix', nome = staffName(r.id);
+    const id = newId(), last = store.get('payMethod'), sel = PAY[last] ? last : 'pix', nome = staffName(r.id);
     sheet(`Pagar ${firstName(nome) || nome}`, `<p>Comissão de ${esc(monthName(ym))}: ganhou ${esc(money(r.ganhou))}${r.recebeu ? ` e já recebeu ${esc(money(r.recebeu))}` : ''}.</p>
       <label>Quanto você pagou?<span class="money-big"><span>R$</span><input name="value" inputmode="decimal" autocomplete="off" maxlength="12" value="${esc(centsIn(r.falta))}"></span></label>
       <div class="pay-opts" role="radiogroup" aria-label="Como pagou">${Object.entries(PAY).map(([k, t]) => `<label><input type="radio" name="method" value="${k}" ${k === sel ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
@@ -3676,9 +3699,9 @@
       const cents = parseMoney(f.get('value')), dia = String(f.get('day'));
       if (!cents) throw new Error('Confira o valor, por exemplo 80 ou 80,50.');
       if (!/^\d{4}-\d\d-\d\d$/.test(dia)) throw new Error('Escolha o dia.');
-      must(await sb.from('commission_payments').insert({ business_id: S.biz.id, staff_id: r.id, month: ym + '-01', cents, method: PAY[f.get('method')] ? String(f.get('method')) : 'pix', paid_on: dia }));
+      await putOnce('commission_payments', { id, business_id: S.biz.id, staff_id: r.id, month: ym + '-01', cents, method: PAY[f.get('method')] ? String(f.get('method')) : 'pix', paid_on: dia });
       toast(`Anotado: ${money(cents)} para ${firstName(nome) || nome} ✅`, 'ok');
-      await openPayouts(ym);
+      await saved(() => openPayouts(ym));
       if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true });
       return false;
     } });
@@ -3688,7 +3711,7 @@
     const cur = ymOf(today()), [vendas, gastos, bk] = await Promise.all([soldItems(dayStartIso(ym + '-01'), dayStartIso(ymAdd(ym, 1) + '-01')), loadExpenses(ym),
       allRows(() => sb.from('bookings').select('id, starts_at, ends_at, status, price_cents, paid_cents, paid_at, deposit_cents, package_id, part1_at, staff_id').eq('business_id', S.biz.id).in('status', ['done', 'confirmed']).gte('starts_at', dayStartIso(ym + '-01')).lt('starts_at', dayStartIso(ymAdd(ym, 1) + '-01')).order('id'))]);
     if (!gastos) throw new Error('Não consegui abrir os gastos. Tente de novo.');
-    const feitos = must(bk).filter((b) => attended(b)), rev = feitos.reduce((s, b) => s + charged(b), 0), t = today(), taxas = await feesIn(dayStartIso(ym + '-01'), dayStartIso(ymAdd(ym, 1) + '-01'), vendas);
+    const id = newId(), feitos = must(bk).filter((b) => attended(b)), rev = feitos.reduce((s, b) => s + charged(b), 0), t = today(), taxas = await feesIn(dayStartIso(ym + '-01'), dayStartIso(ymAdd(ym, 1) + '-01'), vendas);
     const form = sheet('Gastos do mês', `<div class="rep-nav">
         <button type="button" class="icon-btn" data-gm="${ymAdd(ym, -1)}" aria-label="Mês anterior">‹</button><b>${esc(monthName(ym))}</b>
         <button type="button" class="icon-btn" data-gm="${ymAdd(ym, 1)}" aria-label="Próximo mês" ${ym >= cur ? 'disabled style="visibility:hidden"' : ''}>›</button></div>
@@ -3704,13 +3727,13 @@
       const cents = parseMoney(f.get('valor')), what = String(f.get('what')).trim();
       if (!what) throw new Error('Escreva o que foi.');
       if (!cents) throw new Error('Confira o valor, por exemplo 80 ou 80,50.');
-      must(await sb.from('expenses').insert({ business_id: S.biz.id, day: String(f.get('day')), what, cents, monthly: !!f.get('monthly') }));
+      await putOnce('expenses', { id, business_id: S.biz.id, day: String(f.get('day')), what, cents, monthly: !!f.get('monthly') });
       toast('Gasto anotado ✅', 'ok');
-      await openExpenses(ym);
+      await saved(() => openExpenses(ym));
       if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true });
       return false;
     } });
-    $('#goFees', form).onclick = () => openFees(() => openExpenses(ym).catch(fatal));
+    $('#goFees', form).onclick = () => openFees(() => openExpenses(ym));
     const depois = async () => { await openExpenses(ym); if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true }); };
     $$('[data-gm]', form).forEach((b) => { b.onclick = () => { b.disabled = true; openExpenses(b.dataset.gm).catch(fatal); }; });
     $$('[data-gx]', form).forEach((b) => { b.onclick = () => {
@@ -3774,11 +3797,12 @@
     const all = must(bk), paidRows = [...pg, ...vendidos, ...avulsas];
     if (nc.error) throw new Error(friendly(nc.error));
     const now = Date.now();
-    const inMonth = all.filter((b) => b.starts_at >= mid);
+    const doMes = (b) => new Date(b.starts_at) >= new Date(mid); // como texto, o horário da meia-noite do dia 1º caía no mês anterior: o banco escreve +00:00 e o app, .000Z
+    const inMonth = all.filter(doMes);
     // 24/12: no mês que ainda não acabou, compara com o mesmo pedaço do mês passado. Antes, no dia 5, aparecia "▼ 80%".
     const nowP = localParts(new Date(), tz()), antes = ymAdd(ym, -1), fimAntes = addDays(ym + '-01', -1), mesmoDia = `${antes}-${nowP.date.slice(8)}`;
     const corte = ym === cur ? localToUtc(mesmoDia < fimAntes ? mesmoDia : fimAntes, nowP.time, tz()).getTime() : Infinity;
-    const prevRev = all.filter((b) => b.starts_at < mid && attended(b, now) && new Date(b.starts_at).getTime() < corte).reduce((s, b) => s + charged(b), 0);
+    const prevRev = all.filter((b) => !doMes(b) && attended(b, now) && new Date(b.starts_at).getTime() < corte).reduce((s, b) => s + charged(b), 0);
     const A = inMonth.filter((b) => attended(b, now));
     const rev = A.reduce((s, b) => s + charged(b), 0);
     const ahead = inMonth.filter((b) => ['pending', 'confirmed'].includes(b.status) && new Date(b.starts_at).getTime() >= now);
@@ -4314,6 +4338,7 @@
     if (!act.length) { toast('Ative pelo menos um serviço em Ajustes primeiro.', 'warn'); return go('ajustes', { open: 'servicos' }); }
     // Veio da agenda em colunas: começa por um serviço que essa pessoa faz
     if (!pre.service_id && pre.staff_id) pre = { ...pre, service_id: act.find((s) => staffFor(s.id).includes(pre.staff_id))?.id };
+    const novoId = newId();
     const form = sheet('Marcar horário', `
       ${svcPickHtml(act, pre.service_id)}
       <p class="hint" id="svcTotal" hidden></p>
@@ -4357,11 +4382,14 @@
       const fone = phoneDigits(f.get('phone')), clientId = await clientFor(fone, name);
       const avisa = !$('#tellNew', form).hidden && !!f.get('avisar') && starts > new Date();
       if (!$('#tellNew', form).hidden && !pre.waitId) store.set('avisarNovo', f.get('avisar') ? '1' : ''); // lembra a escolha neste aparelho
-      const novo = must(await sb.from('bookings').insert({
-        business_id: S.biz.id, client_id: clientId, service_id: svc.id, staff_id: staffId,
+      const linha = {
+        id: novoId, business_id: S.biz.id, client_id: clientId, service_id: svc.id, staff_id: staffId,
         starts_at: starts.toISOString(), ends_at: ends.toISOString(), status: 'confirmed',
         client_name: para || name, for_other: !!para, price_cents: svc.price_cents, note, created_by: 'owner', buffer_min: svc.buffer_min || 0, ...svc.more,
-      }).select('id, starts_at, ends_at, client_id, client_name, for_other, staff_id, service_id, service_label').single());
+      }, cols = 'id, starts_at, ends_at, client_id, client_name, for_other, staff_id, service_id, service_label';
+      let posto = await sb.from('bookings').insert(linha).select(cols).single();
+      if (jaGravou(posto)) posto = await sb.from('bookings').update({ extra_service_ids: [], service_label: null, ...linha }).eq('id', novoId).select(cols).single(); // antes aparecia "já está ocupado", e quem ocupava era a própria pessoa (23/12)
+      const novo = must(posto);
       if (pre.waitId) await sb.from('waitlist').update({ status: 'done' }).eq('id', pre.waitId); // saiu da lista de espera
       tellTeam(novo.id, 'novo');
       S.ins = null;
@@ -5350,8 +5378,7 @@
   // ---------- Pacotes de sessões (23/12)
   /** Pacotes da pessoa com as contas: used = feitas (e faltas), sched = marcadas, left = o que sobra para marcar. */
   async function clientPackages(clientId) {
-    const { data, error } = await sb.from('packages').select('id, name, service_id, total, used_before, price_cents, sold_at, expires_on').eq('business_id', S.biz.id).eq('client_id', clientId).order('created_at').limit(50);
-    if (error) { console.warn('pacotes indisponíveis', error); return []; }
+    const data = ouVazio(await sb.from('packages').select('id, name, service_id, total, used_before, price_cents, sold_at, expires_on').eq('business_id', S.biz.id).eq('client_id', clientId).order('created_at').limit(50));
     if (!data.length) return [];
     const bk = must(await sb.from('bookings').select('id, package_id, status, starts_at, ends_at').in('package_id', data.map((x) => x.id)).neq('status', 'cancelled').limit(1000));
     return data.map((p) => { const m = bk.filter((b) => b.package_id === p.id), feitas = m.filter((b) => b.status === 'noshow' || attended(b)).length; return { ...p, used: p.used_before + feitas, sched: m.length - feitas, left: Math.max(0, p.total - p.used_before - m.length) }; });
@@ -5361,7 +5388,7 @@
   /** O pacote que serve para este horário: mesmo serviço (sozinho) e com sessão sobrando. O mais antigo primeiro. */
   async function usablePackage(b) {
     if (!b.client_id || b.package_id || b.paid_at || (b.extra_service_ids || []).length) return null;
-    return (await clientPackages(b.client_id).catch(() => [])).find((x) => x.left > 0 && (!x.service_id || x.service_id === b.service_id)) || null;
+    return (await clientPackages(b.client_id)).find((x) => x.left > 0 && (!x.service_id || x.service_id === b.service_id)) || null;
   }
   /** Liga o horário ao pacote (o valor vira o da sessão) ou desliga (volta o preço do serviço). */
   async function setPackage(b, pk) {
@@ -5380,15 +5407,15 @@
   // ---------- Venda avulsa (23/12): produto ou gorjeta, sem horário.
   /** Vendas avulsas de um período, no formato dos pagamentos do caixa. O banco só entrega à equipe as próprias gorjetas. */
   async function soldItems(from, to) {
-    const { data, error } = await allRows(() => sb.from('sales').select('id, kind, what, cents, method, staff_id, at, product_id, qty').eq('business_id', S.biz.id).gte('at', from).lt('at', to).order('at').order('id'));
-    if (error) { console.warn('vendas avulsas indisponíveis', error); return []; }
+    const data = ouVazio(await allRows(() => sb.from('sales').select('id, kind, what, cents, method, staff_id, at, product_id, qty').eq('business_id', S.biz.id).gte('at', from).lt('at', to).order('at').order('id')));
     return data.map((x) => ({ ...x, paid_cents: x.cents, paid_method: x.method }));
   }
   const soProdutos = (l) => l.filter((x) => x.kind === 'produto').reduce((s, x) => s + x.cents, 0);
   // ---------- Produtos (25/12): preço e estoque simples. O banco desconta na venda e devolve se ela for removida.
-  /** null = a tabela ainda não existe ou falhou. */
-  async function loadProducts() {
+  /** null = a tabela ainda não existe ou falhou. venda = vai descontar do estoque: a falha tem que aparecer. */
+  async function loadProducts(venda = false) {
     const { data, error } = await sb.from('products').select('id, name, price_cents, stock, low_at').eq('business_id', S.biz.id).order('name').limit(500);
+    if (error && venda && !semTabela(error)) throw new Error(friendly(error));
     if (error) { console.warn('produtos indisponíveis', error); return null; }
     return data;
   }
@@ -5414,9 +5441,9 @@
 
   /** date = dia do caixa em que entra. depois() roda quando a venda foi guardada. */
   async function newSale(date, depois) {
-    const act = S.staff.filter((p) => p.active), last = store.get('payMethod'), sel = PAY[last] ? last : 'pix';
+    const id = newId(), act = S.staff.filter((p) => p.active), last = store.get('payMethod'), sel = PAY[last] ? last : 'pix';
     const antes = isOwner() ? (await soldItems(dayStartIso(addDays(today(), -120)), dayStartIso(addDays(today(), 1)))).filter((x) => x.kind === 'produto').reverse() : [];
-    const lista = (await loadProducts()) || [], achaP = (t) => lista.find((p) => normName(p.name) === normName(t));
+    const lista = (await loadProducts(true)) || [], achaP = (t) => lista.find((p) => normName(p.name) === normName(t));
     // Primeiro os produtos cadastrados; depois o que já foi vendido sem cadastro, com o último preço
     const nomes = [...lista.map((p) => ({ what: p.name, cents: p.price_cents })), ...[...new Map(antes.map((x) => [normName(saleName(x)), { what: saleName(x), cents: Math.round(x.cents / (x.qty || 1)) }])).values()].filter((x) => !achaP(x.what))].slice(0, 200);
     const form = sheet('Venda avulsa', `${date !== today() ? `<p>Entra no caixa de <b>${esc(dayLabel(date))}</b>.</p>` : ''}
@@ -5431,10 +5458,10 @@
       const qty = g ? 1 : Number(f.get('qty')), p = g ? null : achaP(what);
       if (!Number.isInteger(qty) || qty < 1 || qty > 999) throw new Error('A quantidade precisa ser de 1 a 999.');
       if (!cents) throw new Error('Confira o valor, por exemplo 35 ou 35,90.');
-      must(await sb.from('sales').insert({ business_id: S.biz.id, kind: g ? 'gorjeta' : 'produto', what: `${qty > 1 ? `${qty}× ` : ''}${p?.name || what}`.slice(0, 80), cents, method, qty, product_id: p?.id || null, staff_id: g ? f.get('staff') : null, at: date === today() ? new Date().toISOString() : localToUtc(date, '12:00', tz()).toISOString() }));
+      await putOnce('sales', { id, business_id: S.biz.id, kind: g ? 'gorjeta' : 'produto', what: `${qty > 1 ? `${qty}× ` : ''}${p?.name || what}`.slice(0, 80), cents, method, qty, product_id: p?.id || null, staff_id: g ? f.get('staff') : null, at: date === today() ? new Date().toISOString() : localToUtc(date, '12:00', tz()).toISOString() });
       store.set('payMethod', method); const sobra = p && p.stock != null ? { ...p, stock: p.stock - qty } : null; toast(`${g ? 'Gorjeta' : `${qty > 1 ? `${qty}× ` : ''}${p?.name || what}`}: ${money(cents)} ✅${sobra ? ` · ${stockTxt(sobra)}` : ''}`, sobra && isLow(sobra) ? 'warn' : 'ok');
       if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true });
-      if (depois) { depois(); return false; }
+      if (depois) { await saved(depois); return false; }
     } });
     form.kind.onchange = () => { if (form.kind.value === 'vale') return sellGift(date, depois); const g = form.kind.value === 'gorjeta'; $$('[data-prod]', form).forEach((x) => { x.hidden = g || (x.id === 'saleStock' && !x.textContent); }); $$('[data-gorj]', form).forEach((x) => { x.hidden = !g; }); };
     let posto = ''; // o valor que o app pôs: se a pessoa digitou outro, não mexe
@@ -5449,7 +5476,7 @@
   // Sem O, 0, I, 1 e L: o código é lido em voz alta e digitado
   const giftCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[n % 31]).join('');
   function sellGift(date, depois) {
-    const last = store.get('payMethod'), sel = PAY[last] ? last : 'pix';
+    const id = newId(), last = store.get('payMethod'), sel = PAY[last] ? last : 'pix';
     sheet('Vale-presente', `${date !== today() ? `<p>Entra no caixa de <b>${esc(dayLabel(date))}</b>.</p>` : ''}
       <label>Valor do vale<span class="money-big"><span>R$</span><input name="valor" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="0,00" required></span></label>
       <div class="pay-opts" role="radiogroup" aria-label="Como pagou">${Object.entries(PAY).map(([k, t]) => `<label><input type="radio" name="method" value="${k}" ${k === sel ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
@@ -5457,9 +5484,12 @@
       <label>Vale até <span class="muted small">(opcional)</span><input name="ate" type="date" min="${today()}"></label>
       <p class="hint">O dinheiro entra no caixa agora. Quando a pessoa usar, não entra de novo.</p>`, { submitText: 'Criar vale', onSubmit: async (f) => {
       const cents = parseMoney(f.get('valor')); if (!cents) throw new Error('Confira o valor, por exemplo 100 ou 100,00.');
-      const method = PAY[f.get('method')] ? String(f.get('method')) : 'pix', row = { business_id: S.biz.id, cents, method, de: String(f.get('de') || '').trim(), para: String(f.get('para') || '').trim(), expires_on: f.get('ate') || null, sold_at: date === today() ? new Date().toISOString() : localToUtc(date, '12:00', tz()).toISOString() };
-      let r; for (let i = 0; i < 4; i++) { r = await sb.from('gifts').insert({ ...row, code: giftCode() }).select('*').single(); if (r.error?.code !== '23505') break; }
-      const g = must(r); store.set('payMethod', method); toast(`Vale de ${money(cents)} criado ✅`, 'ok'); if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true }); await showGift(g, depois); return false;
+      const method = PAY[f.get('method')] ? String(f.get('method')) : 'pix', row = { id, business_id: S.biz.id, cents, method, de: String(f.get('de') || '').trim(), para: String(f.get('para') || '').trim(), expires_on: f.get('ate') || null, sold_at: date === today() ? new Date().toISOString() : localToUtc(date, '12:00', tz()).toISOString() };
+      let r; for (let i = 0; i < 5; i++) {
+        r = await sb.from('gifts').insert({ ...row, code: giftCode() }).select('*').single(); if (r.error?.code !== '23505') break; // o código sorteado já existe: sorteia outro
+        if (jaGravou(r)) { if (i) { r = await sb.from('gifts').select('*').eq('id', id).single(); break; } await sb.from('gifts').delete().eq('id', id); } // como em putOnce: a tentativa de antes tinha gravado
+      }
+      const g = must(r); store.set('payMethod', method); toast(`Vale de ${money(g.cents)} criado ✅`, 'ok'); if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true }); await saved(() => showGift(g, depois)); return false;
     } });
   }
   const giftMsg = (g) => `🎁 *Vale-presente ${S.biz.name}*\nValor: ${money(g.cents)}${g.para ? `\nPara: ${g.para}` : ''}${g.de ? `\nDe: ${g.de}` : ''}\nCódigo: *${g.code}*${g.expires_on ? `\nVale até ${dmy(g.expires_on)}` : ''}\n\nPara usar, é só dizer o código no dia do atendimento.${linkOn() ? ` Marque por aqui: ${bookingUrl(S.biz.booking_slug)}` : ''}`;
@@ -5470,7 +5500,7 @@
       <p class="hint">Quem tiver o código usa o vale. Mande só para quem comprou ou ganhou.</p>`);
     const cv = $('#gift', form); window.entreVale(cv, { nome: S.biz.name, valor: money(g.cents), de: g.de, para: g.para, codigo: g.code, ate: g.expires_on ? dmy(g.expires_on) : '' });
     $('#giftImg', form).onclick = (e) => busy(e.currentTarget, () => saveCanvas(cv, `vale-${g.code}.png`));
-    if (depois) { const d = $('#sheet'), fechou = () => { if (d.open) return; d.removeEventListener('close', fechou); depois(); }; d.addEventListener('close', fechou); }
+    if (depois) { const d = $('#sheet'), fechou = () => { if (d.open) return; d.removeEventListener('close', fechou); saved(depois); }; d.addEventListener('close', fechou); }
   }
   /** null = a tabela ainda não existe ou falhou. Cada vale com o que já foi usado. */
   async function loadGifts() {
@@ -5491,16 +5521,14 @@
 
   /** Pacotes e vales-presente vendidos num período, no formato dos pagamentos do caixa. A tabela ainda não existe? Fica de fora. */
   async function soldPackages(from, to) {
-    const { data, error } = await sb.from('packages').select('id, name, price_cents, paid_method, sold_at, clients(name, phone, username)').eq('business_id', S.biz.id).gte('sold_at', from).lt('sold_at', to).order('sold_at').limit(500);
-    if (error) console.warn('pacotes indisponíveis', error);
-    const v = await allRows(() => sb.from('gifts').select('id, code, cents, method, de, para, sold_at').eq('business_id', S.biz.id).gte('sold_at', from).lt('sold_at', to).order('sold_at').order('id'));
-    if (v.error) console.warn('vales indisponíveis', v.error);
-    return [...(data || []).filter((x) => x.price_cents > 0).map((x) => ({ ...x, paid_cents: x.price_cents })), ...(v.data || []).map((g) => ({ id: g.id, vale: true, name: `Vale-presente ${g.code}`, clients: { name: g.de || g.para || 'Vale-presente' }, paid_cents: g.cents, price_cents: g.cents, paid_method: g.method, sold_at: g.sold_at }))];
+    const pac = ouVazio(await allRows(() => sb.from('packages').select('id, name, price_cents, paid_method, sold_at, clients(name, phone, username)').eq('business_id', S.biz.id).gte('sold_at', from).lt('sold_at', to).order('sold_at').order('id')));
+    const vales = ouVazio(await allRows(() => sb.from('gifts').select('id, code, cents, method, de, para, sold_at').eq('business_id', S.biz.id).gte('sold_at', from).lt('sold_at', to).order('sold_at').order('id')));
+    return [...pac.filter((x) => x.price_cents > 0).map((x) => ({ ...x, paid_cents: x.price_cents })), ...vales.map((g) => ({ id: g.id, vale: true, name: `Vale-presente ${g.code}`, clients: { name: g.de || g.para || 'Vale-presente' }, paid_cents: g.cents, price_cents: g.cents, paid_method: g.method, sold_at: g.sold_at }))];
   }
   function sellPackage(c) {
     const act = S.services.filter((s) => s.active);
     if (!act.length) return toast('Ative pelo menos um serviço em Ajustes primeiro.', 'warn');
-    const last = store.get('payMethod'), sel = PAY[last] ? last : 'pix';
+    const id = newId(), last = store.get('payMethod'), sel = PAY[last] ? last : 'pix';
     const form = sheet('Pacote de sessões', `<p>Para <b>${esc(clientLabel(c))}</b></p>
       <label>Serviço<select name="service">${act.map((s) => `<option value="${s.id}">${esc(s.name)} · ${esc(brl(s.price_cents))}</option>`).join('')}</select></label>
       <div class="two"><label>Sessões<input name="total" type="number" inputmode="numeric" min="1" max="200" value="10" required></label>
@@ -5513,8 +5541,8 @@
       if (!Number.isInteger(total) || total < 1 || total > 200) throw new Error('O pacote precisa ter de 1 a 200 sessões.');
       if (!Number.isInteger(before) || before < 0 || before > total) throw new Error('As sessões já usadas não podem passar do total.');
       if (cents == null) throw new Error('Confira o valor, por exemplo 450 ou 450,00.');
-      must(await sb.from('packages').insert({ business_id: S.biz.id, client_id: c.id, service_id: svc.id, name: `${total}× ${svc.name}`.slice(0, 80), total, used_before: before, price_cents: cents, paid_method: String(f.get('method')), sold_at: f.get('old') ? null : new Date().toISOString(), expires_on: f.get('exp') || null }));
-      toast('Pacote guardado ✅', 'ok'); await openClient(c.id); go(S.tab, { quiet: true, keepScroll: true });
+      await putOnce('packages', { id, business_id: S.biz.id, client_id: c.id, service_id: svc.id, name: `${total}× ${svc.name}`.slice(0, 80), total, used_before: before, price_cents: cents, paid_method: String(f.get('method')), sold_at: f.get('old') ? null : new Date().toISOString(), expires_on: f.get('exp') || null });
+      toast('Pacote guardado ✅', 'ok'); await saved(() => openClient(c.id)); go(S.tab, { quiet: true, keepScroll: true });
       return false;
     } });
     const info = () => { const n = Number(form.total.value) || 0, svc = act.find((s) => s.id === form.service.value), v = parseMoney(form.valor.value), cheio = svc?.price_cents != null ? svc.price_cents * n : null;
