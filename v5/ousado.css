@@ -1,0 +1,66 @@
+/* Animações ousadas: só vale com a classe .ousado, que o ousado.js põe quando a pessoa aceita movimento */
+.astro,.comandos{display:none}
+
+/* 1. Chuva de mensagens */
+.chuva{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none}.ousado .stage{position:relative}
+.gota{position:absolute;left:0;top:0;padding:13px 19px;border-radius:6px 22px 22px;background:#fff;color:#143b2e;font-size:20px;font-weight:600;white-space:nowrap;box-shadow:0 18px 34px -12px #0008;opacity:0;will-change:transform}.gota:nth-child(3n){background:#cdf3bd;border-radius:22px 6px 22px 22px}.gota:nth-child(5n){background:#f8b884}
+.onda{position:absolute;left:-40px;top:-40px;width:80px;height:80px;border-radius:50%;border:5px solid #f8b884}
+.com-chuva #demo{will-change:transform;transform-style:preserve-3d}
+
+/* 2. Vídeo que começa sozinho e a página que anoitece */
+.dor.pino{position:relative;height:145vh;padding:0;overflow:clip;transition:background-color .9s,color .9s}
+.dor.pino .dorGrade{position:sticky;top:76px;height:calc(100vh - 76px);grid-template-columns:auto minmax(0,1fr);gap:8%;z-index:1}
+.dor.pino .film{height:min(100vh - 150px,800px);aspect-ratio:9/16;animation:none}.dor.pino video{height:100%}.dor.pino:not(.manual) .tocar{display:none}
+.dor.pino .film,.dor.pino p,.dor.pino .partes button,.dor.pino .partes b,.dor.pino .partes button:before{transition:background-color .9s,color .9s,border-color .9s,box-shadow .9s}
+.dor.noite{background:#06120d;color:#fff;--suave:#c9dcd1;--tinta:#fff}.dor.noite .film{border-color:#2b5a47;box-shadow:0 0 120px -20px #f8b88466}
+.dor.noite .partes button:before{background:#ffffff1f}.dor.noite .partes .agora{background:#ffffff17}.dor.noite .partes .agora:before,.dor.noite .tocar{color:#143b2e}.dor.noite .partes .agora:before{background:#f8b884}.dor.noite :focus-visible{outline-color:#ffd9b5}
+.dor.pino:before{content:"";position:sticky;display:block;top:0;height:100vh;margin-bottom:-100vh;opacity:0;transition:opacity 1.2s;background:radial-gradient(1.6px 1.6px at 12% 18%,#fff,#0000),radial-gradient(1.2px 1.2px at 27% 64%,#fff,#0000),radial-gradient(2px 2px at 41% 9%,#ffe7c9,#0000),radial-gradient(1.4px 1.4px at 58% 78%,#fff,#0000),radial-gradient(1.8px 1.8px at 71% 22%,#fff,#0000),radial-gradient(1.2px 1.2px at 83% 55%,#fff,#0000),radial-gradient(2px 2px at 92% 84%,#ffe7c9,#0000),radial-gradient(1.3px 1.3px at 6% 88%,#fff,#0000),radial-gradient(1.5px 1.5px at 49% 41%,#fff,#0000),radial-gradient(1.2px 1.2px at 96% 12%,#fff,#0000)}.dor.noite:before{opacity:.85}
+.dor.pino .astro{display:block;position:fixed;left:0;top:0;width:84px;height:84px;border-radius:50%;opacity:0;transition:opacity .9s}.lua{background:#fff3dc;box-shadow:0 0 70px 14px #fff3dc55}.sol{background:#f8b63f;box-shadow:0 0 90px 30px #f8b63f77}.dor.noite .lua,.dor.dia .sol{opacity:1}
+.comandos{position:absolute;left:0;right:0;bottom:42px;display:flex;justify-content:center;gap:10px}.comandos[hidden],.comandos [hidden]{display:none}
+.comandos button{min-height:52px;border-radius:16px;font-weight:650;font-size:17px;box-shadow:0 10px 24px -8px #000a}.som{padding:0 22px;background:#f8b884;color:#143b2e}.som:hover{background:#ffc99d}.para{display:grid;place-items:center;width:52px;background:#10231dd9;color:#fff}.para:hover{background:#10231d}.para svg{width:22px;height:22px}
+/* 2b. Mensagens que saltam do vídeo e viram agenda */
+.noturna{display:none}.dor.pino.agendado .noturna{display:block;position:relative;z-index:2;grid-column:2;grid-row:3;margin-top:24px;padding:16px 16px 18px;border-radius:26px;background:#fff;box-shadow:0 0 0 1px #143b2e17,0 24px 50px -30px #143b2e80;transition:background-color .9s,box-shadow .9s}
+.dor.pino.agendado .dorGrade>div:last-child{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1fr);column-gap:28px;align-items:start}.dor.pino.agendado :is(h2,.dorGrade>div>p){grid-column:1/-1}
+.dor.pino.agendado .partes{grid-row:3;margin-top:24px}.dor.pino.agendado .partes button{font-size:0;padding:13px 14px 13px 58px;min-height:62px}.dor.pino.agendado .partes button:before{font-size:17px;left:11px;top:13px}.dor.pino.agendado .partes b{font-size:18px;line-height:1.28}.dor.pino.agendado .partes .agora,.dor.pino.agendado .partes:not(:has(.agora)) li:first-child button{font-size:15.5px}
+.dor.pino.agendado .noturna>p{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 4px 12px;font-size:15px;color:var(--suave);max-width:none}.noturna>p b{font-size:21px;font-weight:700;color:var(--tinta)}
+.noturna ul{display:grid;gap:8px}.noturna li{display:grid;grid-template-columns:42px minmax(0,1fr);align-items:center;gap:6px;height:58px;position:relative}.noturna li[data-f="1"],.noturna li[data-f="2"]{z-index:2}.quando{font-weight:700;font-size:16px;color:var(--tinta);transition:color .9s}
+.caixa{position:relative;height:100%}.vaga,.marcado{position:absolute;inset:0;display:flex;align-items:center;padding:0 14px;border-radius:14px}.vaga{border:1.5px dashed #143b2e40;color:var(--suave);font-size:15px;transition:opacity .25s,color .9s,border-color .9s}
+.marcado{gap:7px;background:#f8b884;color:#143b2e;font-size:16px;opacity:0;transition:opacity .2s,background-color .35s;white-space:nowrap}.marcado b{font-weight:700}.estado{margin-left:auto;font-size:13.5px;font-weight:650}li:is([data-f="3"],[data-f="4"]) .marcado{opacity:1}li:is([data-f="3"],[data-f="4"]) .vaga{opacity:0}li[data-f="4"] .marcado{background:#b5e6c8}li[data-f="4"] .estado:before{content:"✓ "}
+.recado{position:absolute;left:0;top:0;width:max-content;opacity:0;transform:none;transition:transform .46s cubic-bezier(.5,0,.85,.4),opacity .14s .36s;will-change:transform}li:is([data-f="1"],[data-f="2"]) .recado{opacity:1;transform:translate(var(--x),var(--y)) rotate(var(--r));transition:none}
+.solto{display:block;position:relative;animation:boia 2.8s ease-in-out infinite alternate}li:nth-child(even) .solto{animation-duration:3.5s;animation-direction:alternate-reverse}.parada .solto{animation-play-state:paused}@keyframes boia{from{transform:translateY(-6px) rotate(-1.4deg)}to{transform:translateY(7px) rotate(1.6deg)}}
+.pergunta,.resposta{display:block;padding:8px 16px 10px;border-radius:5px 20px 20px;background:#fff;color:#143b2e;font-size:17px;font-weight:600;line-height:1.25;white-space:nowrap;box-shadow:0 16px 30px -12px #000a;transition:opacity .3s}.solto b{display:block;font-size:13px;color:#8f3f0b}
+li:is([data-f="1"],[data-f="2"]) .vaga{color:transparent}.pergunta,.resposta{backface-visibility:hidden;transition:transform .2s ease-in}.resposta{position:absolute;left:0;top:0;min-width:100%;border-radius:20px 5px 20px 20px;background:#f8b884;transform:perspective(500px) rotateX(-92deg)}.resposta b{color:#143b2e}li:not([data-f="0"],[data-f="1"]) .pergunta{transform:perspective(500px) rotateX(92deg)}li:not([data-f="0"],[data-f="1"]) .resposta{transform:none;transition:transform .42s .18s cubic-bezier(.2,1.7,.4,1)}
+.dor.pino.agendado .noturna{container-type:inline-size}@container (max-width:315px){.noturna .marcado{font-size:14.5px;padding-inline:10px;gap:6px}.noturna .estado{font-size:0}.noturna li[data-f="4"] .estado:before{content:"✓";font-size:17px}}
+.faisca{position:absolute;left:0;top:0;width:9px;height:9px;border-radius:50%;background:#ffd9b5;pointer-events:none}
+.dor.pino.agendado.noite .noturna{background:#0d2a20;box-shadow:0 0 0 1px #ffffff1f,0 0 80px -30px #f8b88466}.dor.noite .vaga{border-color:#ffffff3d}
+@media(max-width:1240px){.dor.pino.agendado .dorGrade>div:last-child{column-gap:16px}.dor.pino.agendado .partes b{font-size:16.5px}.pergunta,.resposta{font-size:15px;padding-inline:13px}.recado{margin-left:calc(var(--x)*-.55)}.estado{font-size:12.5px}.marcado{font-size:15px;padding-inline:11px}}
+
+@media(max-height:760px){.dor.pino.agendado .noturna{margin-top:12px;padding:12px 14px 14px}.dor.pino.agendado .noturna>p{font-size:14px;margin-block:0 8px}.noturna>p b{font-size:18px}.noturna li{height:46px}.noturna ul{gap:6px}.pergunta,.resposta{padding-block:5px 6px;font-size:15.5px}.solto b{font-size:12px}.dor.pino.agendado .partes{margin-top:12px}.dor.pino.agendado .partes button{padding-block:9px;min-height:54px}.dor.pino.agendado .partes button:before{top:9px}.dor.pino.agendado .partes b{font-size:16.5px}.dor.pino.agendado .partes .agora,.dor.pino.agendado .partes:not(:has(.agora)) li:first-child button{font-size:14.5px}}
+@media(max-height:760px){.dor.pino h2{font-size:40px}.dor.pino .dorGrade p{font-size:16px;margin-top:8px}.dor.pino .partes{margin-top:12px}.dor.pino .partes button{padding-block:7px}.dor.pino .film{height:calc(100vh - 116px)}}
+
+/* 3 e 4. Celulares em 3D */
+.com-portas .mini{will-change:transform;backface-visibility:hidden}
+.ousado .visor{position:relative}.fone.virando{position:absolute;margin:0;z-index:2;pointer-events:none}.fone.virando *{animation:none!important}
+
+/* 5. Max caindo do céu */
+.letra{display:inline-block;transform-origin:50% 100%}.com-impacto.anima .max.on h3,.com-impacto.anima .max.on .maxFone{animation:none}.com-impacto .max{position:relative}
+.fagulha{position:absolute;left:0;top:0;width:13px;height:13px;border-radius:3px;background:#f8b63f;z-index:3;pointer-events:none}.fagulha:nth-of-type(3n){background:#fff;border-radius:50%}.fagulha:nth-of-type(4n){background:#ee7b30}
+
+.com-impacto .janela{display:contents}.com-impacto.anima .max:not(.on) .maxFone{opacity:0}.choque{position:absolute;left:-35px;top:-35px;width:70px;height:70px;border-radius:50%;border:5px solid #f8b63f;z-index:2;pointer-events:none}
+@media(max-width:760px){
+.com-impacto .janela{display:block;margin:6px 0 0;clip-path:inset(-80px -100vw 0)}.com-impacto .maxFone{display:block;width:min(66vw,290px);height:min(82vw,360px);margin:0 auto;border-width:7px;border-radius:38px 38px 0 0;box-shadow:0 0 0 1px #ffffff40,0 0 90px -10px #f8b63f55}
+.com-impacto .max .price{margin-top:0;padding-top:22px;border-top:1px solid var(--linha)}.com-impacto .segura :is(.letra,.maxFone){visibility:hidden}
+}
+
+/* 6. Personagem solto */
+.mascote{position:fixed;left:0;top:0;z-index:6;width:210px;height:160px;margin:-80px 0 0 -105px;pointer-events:none;will-change:transform;visibility:hidden}
+.mascote .corpo{position:absolute;inset:0;animation:flutua 2.6s ease-in-out infinite alternate}.mascote img{position:absolute;inset:0;width:100%;height:100%;opacity:0;filter:drop-shadow(0 14px 14px #0005)}
+.corpo[data-cara=sorri] .sorri,.corpo[data-cara=pisca] .pisca,.corpo[data-cara=feliz] .feliz{opacity:1}
+@keyframes flutua{from{transform:translateY(5px) rotate(-2.5deg)}to{transform:translateY(-7px) rotate(3deg)}}
+.vendo .mascote,body:has(dialog[open]) .mascote{display:none}
+
+/* 7. Festa no final */
+.balao{position:absolute;left:0;top:0;width:34px;height:28px;border-radius:14px 14px 14px 3px;background:#0c4130;z-index:0;pointer-events:none}.balao[data-cor="1"]{background:#b4560f}.balao[data-cor="2"]{background:#0f5139}.balao[data-cor="3"]{background:#a8480a}.end .wrap{position:relative;z-index:1}
+.ousado .btn{transition:background-color var(--rapido),transform var(--rapido) ease-out,translate .25s cubic-bezier(.2,.8,.3,1)}
+
+@media(max-width:760px){.gota{font-size:16px;padding:10px 15px}.fagulha{width:9px;height:9px}.balao{width:24px;height:20px}main{overflow:clip}}
