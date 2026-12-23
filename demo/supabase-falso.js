@@ -49,7 +49,7 @@
     const b = {
       id: uid(), business_id: biz, client_id: cl.id, service_id: svc.id, staff_id: staff, starts_at: iso(start), ends_at: iso(end),
       status, client_name: cl.name, price_cents: svc.price, note: o.note || '', created_by: o.by || 'assistant',
-      created_at: o.createdAt || iso(start - 2 * D), paid_cents: null, paid_method: null, paid_at: null, extra_service_ids: null, service_label: null,
+      created_at: o.createdAt || iso(start - 2 * D), paid_cents: null, paid_method: null, paid_at: null, extra_service_ids: null, service_label: null, presence_at: o.vem || null, deposit_cents: o.sinal || null,
     };
     if (status === 'done' && o.paid !== false) { b.paid_cents = svc.price; b.paid_method = METHODS[mi++ % METHODS.length]; b.paid_at = iso(end + 5 * 60e3); }
     bookings.push(b);
@@ -72,10 +72,10 @@
   book(0, 17, 0, S.escova, carla, C.luana);
 
   // Amanhã: confirmados (para "Lembrar quem vem amanhã") e pedidos novos para confirmar.
-  book(1, 10, 0, S.corte, ana, C.camila);
+  book(1, 10, 0, S.corte, ana, C.camila, { vem: iso(Date.now() - 3600e3) });
   book(1, 9, 0, S.pemao, bia, C.joana);
   book(1, 15, 0, S.sobr, carla, C.luana, { by: 'link' });
-  book(1, 14, 0, S.pemao, bia, C.mariana, { status: 'pending', by: 'assistant', createdAt: sp(-1, 23, 12) });
+  book(1, 14, 0, S.pemao, bia, C.mariana, { status: 'pending', by: 'assistant', createdAt: sp(-1, 23, 12), sinal: 2000 });
   book(1, 16, 0, S.corte, ana, C.rafaela, { status: 'pending', by: 'link', createdAt: sp(0, 7, 40), note: 'Primeira vez' });
   book(2, 11, 0, S.sobr, carla, C.debora, { status: 'pending', by: 'assistant', createdAt: sp(0, 6, 5) });
   // Próximos dias
@@ -106,13 +106,15 @@
 
   const v1 = uid(), v2 = uid();
   const db = {
+    packages: [{ id: 'pk1', business_id: biz, client_id: C.joana.id, service_id: S.pemao.id, name: '10× Pé e mão', total: 10, used_before: 3, price_cents: 56000, paid_method: 'pix', sold_at: null, expires_on: null, created_at: iso(Date.now() - 40 * D) }],
+    expenses: [{ id: 'g1', business_id: biz, day: spDay(-60), what: 'Aluguel', cents: 180000, monthly: true, until: null }, { id: 'g2', business_id: biz, day: spDay(-40), what: 'Internet', cents: 9990, monthly: true, until: null }, { id: 'g3', business_id: biz, day: spDay(-3), what: 'Esmaltes e acetona', cents: 34550, monthly: false, until: null }],
     businesses: [{
       id: biz, owner_id: USER.id, name: 'Studio Bela', kind: 'salao', address: 'Rua das Palmeiras, 120 · São Paulo',
       policy: 'Tolerância de 15 minutos. Para desmarcar, avise com 24 horas de antecedência.', extra_info: 'Pix, cartão e dinheiro.',
       tone: 'acolhedora, animada e objetiva', timezone: 'America/Sao_Paulo', slot_minutes: 30, min_notice_minutes: 60, days_ahead: 30,
       auto_confirm: false, assistant_enabled: true, wa_phone_number_id: 'demo', owner_whatsapp: '5511900000001', health_business: false,
       plan: 'pro', usage_warned: null, created_at: iso(Date.now() - 60 * D), theme: 'entre', owner_name: 'Ana', logo_url: null, cover_url: null,
-      booking_slug: 'studio-bela', booking_link_enabled: true, gallery: [], pix_key: 'pix@studiobela.com.br', pix_city: 'SAO PAULO',
+      booking_slug: 'studio-bela', booking_link_enabled: true, gallery: [], review_url: 'https://g.page/r/exemplo/review', pix_key: 'pix@studiobela.com.br', pix_city: 'SAO PAULO',
     }],
     staff: [
       { id: ana, business_id: biz, name: 'Ana', active: true, commission_pct: null },
@@ -191,7 +193,8 @@
       const match = (r) => this.f.every((fn) => fn(r));
       let out;
       if (this.op === 'insert') {
-        out = this.payload.map((p) => ({ id: uid(), created_at: new Date().toISOString(), ...(DEFAULTS[this.t] || {}), ...p }));
+        const agora = new Date().toISOString(); // igual ao banco: quem entra junto tem a mesma hora
+        out = this.payload.map((p) => ({ id: uid(), created_at: agora, ...(DEFAULTS[this.t] || {}), ...p }));
         if (this.t === 'opening_hours' || this.t === 'staff_services') out.forEach((r) => delete r.id);
         rows.push(...out);
         if (!this.ret) return { data: null, error: null };
@@ -232,6 +235,22 @@
         },
         from: (t) => new Query(t),
         rpc: async (name, a) => {
+          if (/^equipe_/.test(name)) { // igual ao banco: convite pelo e-mail
+            const l = (db.acessos ||= []);
+            if (name === 'equipe_lista') return { data: l.map((x) => ({ ...x })), error: null };
+            if (name === 'equipe_convidar') { const v = l.find((x) => x.email === a.p_email); if (v?.entrou) return { data: null, error: { message: 'Essa pessoa já tem acesso.' } }; if (v) v.nome = a.p_nome; else l.push({ id: 'cv' + l.length, nome: a.p_nome, email: a.p_email, entrou: false }); return { data: null, error: null }; }
+            if (name === 'equipe_tirar') { db.acessos = l.filter((x) => x.id !== a.p_id); return { data: null, error: null }; }
+            if (name === 'equipe_colegas') return { data: db.staff.map(({ commission_pct, ...x }) => x), error: null };
+            return { data: [], error: null };
+          }
+          if (name === 'juntar_clientes') { // igual ao banco: tudo passa para a ficha que fica
+            const f = db.clients.find((c) => c.id === a.p_fica), s = db.clients.find((c) => c.id === a.p_some), cf = db.conversations.find((c) => c.client_id === f.id), cs = db.conversations.find((c) => c.client_id === s.id);
+            for (const t of ['bookings', 'waitlist', 'packages']) (db[t] || []).forEach((r) => { if (r.client_id === s.id) r.client_id = f.id; });
+            if (cs && !cf) cs.client_id = f.id; else if (cs) { db.messages.forEach((m) => { if (m.conversation_id === cs.id) m.conversation_id = cf.id; }); db.conversations = db.conversations.filter((c) => c !== cs); }
+            const outro = f.phone && s.phone && f.phone !== s.phone ? 'Outro WhatsApp: ' + s.phone.replace(/^55/, '') : '';
+            Object.assign(f, { phone: f.phone || s.phone, username: f.username || s.username, name: f.name || s.name, birthday: f.birthday || s.birthday, notes: [f.notes, s.notes, outro].filter(Boolean).join('\n') });
+            db.clients = db.clients.filter((c) => c !== s); return { data: null, error: null };
+          }
           if (name === 'apagar_cliente') {
             db.bookings.filter((b) => b.client_id === a.p_cliente).forEach((b) => Object.assign(b, { client_id: null, client_name: 'Cliente apagado', note: '' }));
             for (const t of ['clients', 'conversations', 'waitlist']) db[t] = db[t].filter((r) => (t === 'clients' ? r.id : r.client_id) !== a.p_cliente);

@@ -44,6 +44,19 @@
     toast.t = setTimeout(() => { t.className = 'toast'; }, 5000);
   }
 
+  // Erro de programa no celular de quem está marcando: o Eduardo fica sabendo (22/12). Só o defeito, a linha e o tipo de aparelho.
+  const PAGE_V = (/[?&]v=(\w+)/.exec(document.currentScript?.src || '') || [])[1] || '';
+  let avisou = 0;
+  function report(e) {
+    try {
+      if (!(e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError) || /failed to fetch|networkerror|load failed|abort/i.test(e.message) || avisou++) return;
+      const linha = (/agendar\.js[^\s)]*?:(\d+):\d+/.exec(String(e.stack || '')) || [])[1], ap = /iphone|ipad/i.test(navigator.userAgent) ? 'iPhone' : /android/i.test(navigator.userAgent) ? 'Android' : 'computador';
+      fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'erro', n: SLUG, msg: String(e.message).slice(0, 300), onde: [linha && `linha ${linha}`, PAGE_V && `versão ${PAGE_V}`, ap].filter(Boolean).join(', ') }) }).catch(() => {});
+    } catch { /* avisar o erro nunca pode dar outro erro */ }
+  }
+  window.addEventListener('error', (ev) => { if (ev.error) report(ev.error); });
+  window.addEventListener('unhandledrejection', (ev) => report(ev.reason));
+
   async function api(params, body) {
     const url = API + '?' + new URLSearchParams(params);
     let r;
@@ -191,7 +204,7 @@
         nome: S.nome, telefone: S.tel, obs: S.obs, aceita_avisos: !!f.get('avisos'), empresa_url: String(f.get('empresa_url') || ''),
       });
       local.set('nome', S.nome); local.set('tel', S.tel);
-      S.done = { status: r.status, servico: svc().nome, com: r.resumo?.com || (S.prof ? profName(S.prof) : ''), data: S.data, hora: S.hora, nome: S.nome, token: r.token || '', inicio: r.inicio || '', fim: r.fim || '' };
+      S.done = { status: r.status, servico: svc().nome, com: r.resumo?.com || (S.prof ? profName(S.prof) : ''), data: S.data, hora: S.hora, nome: S.nome, token: r.token || '', sinal: r.sinal || null, inicio: r.inicio || '', fim: r.fim || '' };
       chime(); buzz([18, 60, 18]);
       render(); window.scrollTo(0, 0);
     } catch (e) {
@@ -302,6 +315,18 @@
     </div>`);
   }
 
+  /** Faixa de dias e horas livres. Usada para marcar e para mudar o horário. */
+  function daysHtml(dias) {
+    return `<div class="ag-days ag2-days">${dias.map((d) => `<button type="button" class="ag-day ${S.data === d.data ? 'sel' : ''}" data-day="${d.data}" ${d.livres ? '' : 'disabled'}>
+          <small>${WDS[weekdayOf(d.data)]}</small><b>${Number(d.data.slice(8, 10))}</b><small>${MS[Number(d.data.slice(5, 7)) - 1]}</small></button>`).join('')}</div>`;
+  }
+  function hoursHtml(hs) {
+    const parts = [['Manhã', (h) => h < '12:00', 'sun'], ['Tarde', (h) => h >= '12:00' && h < '18:00', 'copper'], ['Noite', (h) => h >= '18:00', 'navy']];
+    return parts.map(([t, f, c]) => {
+      const l = hs.filter((x) => f(x.hora));
+      return l.length ? `<div class="ag2-period"><h3><i class="c-${c}"></i>${t}</h3><div class="ag-times">${l.map((h) => `<button type="button" class="ag-time ${S.hora === h.hora ? 'sel' : ''}" data-hora="${esc(h.hora)}">${esc(h.hora)}</button>`).join('')}</div></div>` : '';
+    }).join('');
+  }
   function viewQuando() {
     const dias = S.dias, hs = S.horarios;
     let body = '<h2>Quando fica bom?</h2>';
@@ -310,18 +335,11 @@
       body += `<div class="ag2-empty"><span class="ag2-av c-sun">${STAR}</span><p>Não há horários livres nos próximos dias. Entre na lista de espera: quando vagar, chamam você no WhatsApp.</p>
         <button type="button" class="ag2-go" data-wait="1">Entrar na lista de espera</button></div>`;
     } else {
-      body += `<div class="ag-days ag2-days">${dias.map((d) => `<button type="button" class="ag-day ${S.data === d.data ? 'sel' : ''}" data-day="${d.data}" ${d.livres ? '' : 'disabled'}>
-          <small>${WDS[weekdayOf(d.data)]}</small><b>${Number(d.data.slice(8, 10))}</b><small>${MS[Number(d.data.slice(5, 7)) - 1]}</small></button>`).join('')}</div>`;
+      body += daysHtml(dias);
       if (S.data) {
         if (!hs) body += loading('Carregando horários…');
         else if (!hs.length) body += '<p class="ag2-note">Esse dia lotou. Escolha outro dia.</p>';
-        else {
-          const parts = [['Manhã', (h) => h < '12:00', 'sun'], ['Tarde', (h) => h >= '12:00' && h < '18:00', 'copper'], ['Noite', (h) => h >= '18:00', 'navy']];
-          body += parts.map(([t, f, c]) => {
-            const l = hs.filter((x) => f(x.hora));
-            return l.length ? `<div class="ag2-period"><h3><i class="c-${c}"></i>${t}</h3><div class="ag-times">${l.map((h) => `<button type="button" class="ag-time ${S.hora === h.hora ? 'sel' : ''}" data-hora="${esc(h.hora)}">${esc(h.hora)}</button>`).join('')}</div></div>` : '';
-          }).join('');
-        }
+        else body += hoursHtml(hs);
       }
       body += '<button type="button" class="ag-waitlink" data-wait="1">Não achou um horário bom? Entre na lista de espera</button>';
     }
@@ -343,7 +361,7 @@
         <label class="ag-hp" aria-hidden="true">Não preencha<input name="empresa_url" tabindex="-1" autocomplete="off"></label>
       </form>`,
     `<button type="submit" form="agForm" class="ag2-go">${auto ? 'Marcar horário' : 'Pedir horário'}</button>
-      <p class="ag2-fine">${auto ? 'O horário fica marcado na hora.' : zap ? 'O negócio confirma o seu horário. Marque a caixinha para receber a confirmação no WhatsApp.' : 'O negócio confirma o seu horário. Você vê a resposta no link que aparece depois do pedido.'}</p>`);
+      <p class="ag2-fine">${S.info.negocio.pede_sinal && !(S.info.negocio.sinal_so_com_preco && s.preco == null) ? `${S.info.negocio.pede_sinal === 'novos' ? 'Na primeira vez, o negócio pede' : 'O negócio pede'} um sinal por Pix para garantir o horário. O código aparece em seguida.` : auto ? 'O horário fica marcado na hora.' : zap ? 'O negócio confirma o seu horário. Marque a caixinha para receber a confirmação no WhatsApp.' : 'O negócio confirma o seu horário. Você vê a resposta no link que aparece depois do pedido.'}</p>`);
   }
 
   function viewEspera() {
@@ -404,6 +422,15 @@
     if (!b || b.disabled || !S.info) return;
     tick(); buzz(6);
     const d = b.dataset;
+    if (d.pix) return copyPix(b);
+    if ('paguei' in d) return saidPaid(b);
+    if (S.mudar) {
+      if (b.id === 'back') return closeMove();
+      if (b.id === 'moveGo') return sendMove(b);
+      if (d.day) return pickMoveDay(d.day);
+      if (d.hora) { S.hora = d.hora; return renderMove(true); }
+      return;
+    }
     if (b.id === 'start') return go('servico');
     if (b.id === 'back') return back();
     if (b.id === 'share') return navigator.share?.({ title: S.info.negocio.nome, url: location.href }).catch(() => {});
@@ -438,17 +465,49 @@
   }
   const mineUrl = (token) => `${location.origin}${location.pathname}?n=${encodeURIComponent(SLUG)}&b=${encodeURIComponent(token)}`;
 
+  /** Sinal por Pix: valor, código para copiar e o que acontece depois. */
+  const sinalHtml = (x, nome) => (!x ? '' : x.avisado ? `<div class="ag2-sinal"><b>Você avisou que pagou o sinal</b><p>${esc(nome)} confere no banco e confirma o seu horário.</p>
+      <button type="button" class="link-btn" data-pix="${esc(x.pix)}">Copiar o código Pix de novo</button></div>`
+    : `<div class="ag2-sinal"><b>Falta o sinal de ${esc(brl(x.valor))}</b><p>${x.ate ? `Pague até <strong>${esc(quandoTxt(x.ate))}</strong>. Depois disso, o horário volta a ficar livre.` : 'Garante o seu horário e entra como parte do pagamento.'}</p>
+      <button type="button" class="ag2-go" data-pix="${esc(x.pix)}">Copiar código Pix</button>
+      <p class="ag2-fine">No app do seu banco, escolha "Pix copia e cola". O dinheiro vai direto para ${esc(nome)}${x.ate ? ' e entra como parte do pagamento' : ', que confirma quando cair'}.</p>
+      ${TOKEN || S.done?.token ? '<button type="button" class="ag2-go ghost" data-paguei>Já paguei</button>' : ''}</div>`);
+  const quandoTxt = (p) => { const t = new Date().toLocaleDateString('sv-SE'), a = new Date(Date.now() + 864e5).toLocaleDateString('sv-SE'); return `${p.data === t ? 'hoje' : p.data === a ? 'amanhã' : `${p.data.slice(8, 10)}/${p.data.slice(5, 7)}`} às ${p.hora}`; };
+  /** "Já paguei": o horário não é mais liberado sozinho, e o dono é chamado para conferir. */
+  async function saidPaid(b) {
+    b.disabled = true; b.textContent = 'Avisando…';
+    try {
+      const r = await api(null, { acao: 'paguei', n: SLUG, b: TOKEN || S.done.token });
+      toast('Avisamos. Falta só a confirmação.', 'ok'); buzz([18, 60, 18]);
+      if (S.mine) { S.mine = r.agendamento; renderMine(); } else { S.done.sinal = r.agendamento.sinal; $('.ag2-sinal').outerHTML = sinalHtml(S.done.sinal, S.info.negocio.nome); const l = $('.ag2-lead'); if (l) l.textContent = 'Agora é só esperar a confirmação.'; }
+    } catch (e) { toast(e.message, 'bad'); b.disabled = false; b.textContent = 'Já paguei'; }
+  }
+  async function copyPix(b) {
+    const txt = b.textContent;
+    try { await navigator.clipboard.writeText(b.dataset.pix); toast('Código Pix copiado. Cole no app do seu banco.', 'ok'); b.textContent = 'Copiado ✓'; setTimeout(() => { if (b.isConnected) b.textContent = txt; }, 4000); } catch { prompt('Copie o código Pix:', b.dataset.pix); }
+  }
+
   // ---- "Meu horário": aberto pelo link secreto (ver e cancelar)
   function renderMine() {
     const m = S.mine, n = S.info.negocio;
     const novo = S.link === undefined ? SLUG : S.link; // endereço de agora; null = o dono desligou o link
     const label = { aguardando: 'Aguardando confirmação', confirmado: 'Confirmado', cancelado: 'Cancelado', encerrado: 'Já passou' }[m.situacao] || m.situacao;
     show(endPage(`<h2>Seu horário</h2>${ticket(m.servico, m.com || '', m.data, m.hora)}
-        <p><span class="chip ${m.situacao === 'confirmado' ? 'ok' : m.situacao === 'cancelado' ? 'muted' : 'warn'}">${esc(label)}</span></p>
+        <p><span class="chip ${m.situacao === 'confirmado' ? 'ok' : m.situacao === 'cancelado' ? 'muted' : 'warn'}">${esc(label)}</span>${m.presenca ? ' <span class="chip ok">Você confirmou que vem</span>' : ''}${m.sinal_pago ? ' <span class="chip ok">Sinal recebido</span>' : ''}</p>
+        ${m.sinal_venceu ? `<p class="ag2-note">O prazo para pagar o sinal acabou, e o horário voltou a ficar livre. Se você já pagou, fale com ${esc(n.nome)}.</p>` : ''}
+        ${sinalHtml(m.sinal, n.nome)}
+        ${m.pode_confirmar ? '<button type="button" class="ag2-go" id="mineOk">Confirmo que vou</button>' : ''}
         ${m.pode_cancelar ? calendarLinks(`${m.servico} · ${n.nome}`, m.inicio, m.fim, n.endereco) : ''}
-        ${novo ? `<button type="button" class="ag2-go" id="mineNew">Marcar ${m.situacao === 'cancelado' ? 'outro' : 'mais um'} horário</button>` : ''}
+        ${novo ? `<button type="button" class="ag2-go${m.pode_confirmar || m.sinal ? ' ghost' : ''}" id="mineNew">Marcar ${m.situacao === 'cancelado' ? 'outro' : 'mais um'} horário</button>` : ''}
         ${n.whatsapp ? `<a class="ag2-go ghost" target="_blank" rel="noopener" href="https://wa.me/${esc(n.whatsapp)}">Falar no WhatsApp</a>` : ''}
+        ${m.pode_mudar ? '<button type="button" class="ag2-go ghost" id="mineMove">Mudar dia ou horário</button>' : ''}
         ${m.pode_cancelar ? '<button type="button" class="ag2-cancel" id="mineCancel">Cancelar este horário</button>' : ''}`, false));
+    $('#mineMove')?.addEventListener('click', openMove);
+    const vou = $('#mineOk');
+    if (vou) vou.onclick = async () => {
+      vou.disabled = true; vou.textContent = 'Salvando…';
+      try { S.mine = (await api(null, { acao: 'presenca', n: SLUG, b: TOKEN })).agendamento; chime(); buzz([18, 60, 18]); toast('Obrigado! Até lá.', 'ok'); renderMine(); } catch (e) { toast(e.message, 'bad'); vou.disabled = false; vou.textContent = 'Confirmo que vou'; }
+    };
     if (novo) $('#mineNew').onclick = () => { location.href = `${location.pathname}?n=${encodeURIComponent(novo)}`; };
     const c = $('#mineCancel');
     if (c) c.onclick = async () => {
@@ -456,6 +515,47 @@
       c.disabled = true; c.textContent = 'Cancelando…';
       try { S.mine = (await api(null, { acao: 'cancelar', n: SLUG, b: TOKEN })).agendamento; toast('Horário cancelado.', 'ok'); renderMine(); } catch (e) { toast(e.message, 'bad'); c.disabled = false; c.textContent = 'Cancelar este horário'; }
     };
+  }
+
+  // ---- Mudar o próprio horário (22/12). S.mudar = true enquanto a pessoa escolhe; os toques em dia e hora vêm do ouvinte da página.
+  async function openMove() {
+    Object.assign(S, { mudar: true, dias: null, data: null, horarios: null, hora: null, dir: 1 });
+    renderMove(); window.scrollTo(0, 0);
+    try {
+      S.dias = (await api({ n: SLUG, b: TOKEN, mudar: 1 })).dias;
+      const first = S.dias.find((d) => d.livres > 0);
+      if (first && S.mudar) return pickMoveDay(first.data);
+    } catch (e) { toast(e.message, 'bad'); closeMove(); }
+    if (S.mudar) renderMove(true);
+  }
+  function closeMove() { Object.assign(S, { mudar: false, dias: null, data: null, horarios: null, hora: null, dir: -1 }); renderMine(); window.scrollTo(0, 0); }
+  async function pickMoveDay(d) {
+    Object.assign(S, { data: d, horarios: null, hora: null }); renderMove(true);
+    try { const r = await api({ n: SLUG, b: TOKEN, mudar: 1, data: d }); if (S.data === d) S.horarios = r.horarios; } catch (e) { toast(e.message, 'bad'); }
+    if (S.mudar && S.data === d) renderMove(true);
+  }
+  function renderMove(quiet = false) {
+    const m = S.mine, n = S.info.negocio, dias = S.dias, hs = S.horarios, pede = !(n.confirma_sozinho && m.situacao === 'confirmado');
+    const body = `<h2>Para quando?</h2><p class="ag2-lead">Está marcado para ${esc(dayLong(m.data))} às ${esc(m.hora)}${m.com ? ` com ${esc(m.com)}` : ''}.</p>`
+      + (!dias ? loading('Procurando dias com vaga…') : !dias.some((d) => d.livres) ? '<p class="ag2-note">Não há outro horário livre nos próximos dias. O seu continua marcado.</p>'
+        : daysHtml(dias) + (!S.data ? '' : !hs ? loading('Carregando horários…') : hs.length ? hoursHtml(hs) : '<p class="ag2-note">Esse dia lotou. Escolha outro dia.</p>'));
+    show(`<div class="ag2 ag2-flow"><header class="ag2-bar"><button type="button" class="ag2-back" id="back" aria-label="Voltar">${BACK}</button><div class="ag2-prog" aria-hidden="true"><i style="width:${S.hora ? 100 : 50}%"></i></div><span class="ag2-mini">${logoOf(n)}</span></header>
+      <div class="ag2-screen">${body}</div>
+      ${S.hora ? `<div class="ag2-dock"><button type="button" class="ag2-go" id="moveGo">Mudar para ${esc(dayLong(S.data).split(',')[0])}, ${S.data.slice(8, 10)}/${S.data.slice(5, 7)} às ${esc(S.hora)}</button>
+        <p class="ag2-fine">${pede ? `${esc(n.nome)} confirma o horário novo. O antigo fica livre para outra pessoa.` : 'O horário antigo fica livre para outra pessoa.'}</p></div>` : ''}</div>`, quiet);
+    $('.ag-day.sel')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+  async function sendMove(btn) {
+    btn.disabled = true; btn.textContent = 'Mudando…';
+    try {
+      S.mine = (await api(null, { acao: 'mudar', n: SLUG, b: TOKEN, data: S.data, hora: S.hora })).agendamento;
+      chime(); buzz([18, 60, 18]); closeMove();
+      toast(S.mine.situacao === 'confirmado' ? 'Horário mudado.' : 'Pedido enviado. Falta o negócio confirmar o horário novo.', 'ok');
+    } catch (e) {
+      toast(e.message, 'bad');
+      if (e.status === 409 && S.data) return pickMoveDay(S.data);
+      renderMove(true);
+    }
   }
 
   function renderDone() {
@@ -466,12 +566,13 @@
     const msg = `Oi! Acabei de ${ok ? 'marcar' : 'pedir'} um horário pelo link: ${d.servico}${d.com ? ' com ' + d.com : ''}, ${dayLong(d.data)} às ${d.hora}. Meu nome é ${d.nome}.`;
     show(endPage(`<span class="ag2-ok">${CHECK}</span>
         <h2>${ok ? 'Horário marcado!' : 'Pedido enviado!'}</h2>
-        <p class="ag2-lead">${ok ? 'Está tudo certo. Até lá!' : chega ? `Agora é só esperar: a confirmação de ${esc(n.nome)} chega pelo WhatsApp.` : `${esc(n.nome)} ainda vai confirmar.${d.token ? ' Veja a resposta no link do seu horário, aqui embaixo.' : ''}`}</p>
+        <p class="ag2-lead">${ok ? 'Está tudo certo. Até lá!' : d.sinal ? 'Falta só o sinal para garantir.' : chega ? `Agora é só esperar: a confirmação de ${esc(n.nome)} chega pelo WhatsApp.` : `${esc(n.nome)} ainda vai confirmar.${d.token ? ' Veja a resposta no link do seu horário, aqui embaixo.' : ''}`}</p>
         ${ticket(d.servico, d.com, d.data, d.hora)}
-        ${n.whatsapp ? `<a class="ag2-go" target="_blank" rel="noopener" href="https://wa.me/${esc(n.whatsapp)}?text=${encodeURIComponent(msg + (d.token ? '\nMeu horário: ' + mineUrl(d.token) : ''))}">Mandar um oi no WhatsApp</a>
+        ${sinalHtml(d.sinal, n.nome)}
+        ${n.whatsapp ? `<a class="ag2-go${d.sinal ? ' ghost' : ''}" target="_blank" rel="noopener" href="https://wa.me/${esc(n.whatsapp)}?text=${encodeURIComponent(msg + (d.token ? '\nMeu horário: ' + mineUrl(d.token) : ''))}">Mandar um oi no WhatsApp</a>
           <p class="ag2-fine">Mandando um oi, a confirmação chega certinho no seu WhatsApp.</p>` : ''}
         ${calendarLinks(`${d.servico} · ${n.nome}`, d.inicio, d.fim, n.endereco)}
-        ${d.token ? `<p class="ag2-fine">${ok ? 'Precisa cancelar? Use' : 'Veja a resposta ou cancele:'} <a href="${esc(mineUrl(d.token))}">este link do seu horário</a> (guarde ou mande no WhatsApp).</p>` : ''}
+        ${d.token ? `<p class="ag2-fine">${ok ? 'Precisa mudar ou cancelar? Use' : 'Veja a resposta, mude ou cancele:'} <a href="${esc(mineUrl(d.token))}">este link do seu horário</a> (guarde ou mande no WhatsApp).</p>` : ''}
         <button type="button" class="ag2-go ghost" id="again">Marcar outro horário</button>`));
     $('#again').onclick = () => { Object.assign(S, { done: null, step: 'home', svcs: [], svc: null, prof: null, dias: null, data: null, horarios: null, hora: null, obs: '' }); S.dir = -1; render(); window.scrollTo(0, 0); };
   }

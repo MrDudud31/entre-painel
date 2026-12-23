@@ -1,5 +1,20 @@
-// Entre — recebe as notificações do celular (17/12/2026).
-// Só cuida de notificação: não guarda páginas em cache, então o app continua sempre na versão publicada.
+// Entre — recebe as notificações do celular (17/12/2026) e abre o app sem internet (23/12/2026).
+// Com internet, o app vem SEMPRE da rede, na versão publicada. A cópia guardada (quem guarda é o app.js, guardaApp) só entra
+// quando a rede falha ou não responde em 6 segundos. Só vale para o app: o resto do site passa direto.
+let lenta = 0; // até quando a rede está lenta: depois da primeira espera, os outros arquivos não esperam de novo
+const DO_APP = /^\/(app\/(index\.html)?|app\.js|config\.js|style\.css)$/;
+self.addEventListener('fetch', (e) => {
+  const r = e.request, u = new URL(r.url), abrir = r.mode === 'navigate';
+  const meu = u.origin === self.location.origin ? DO_APP.test(u.pathname) && abrir === u.pathname.startsWith('/app/') : /\/@supabase\/supabase-js@/.test(u.pathname);
+  if (r.method !== 'GET' || !meu) return;
+  e.respondWith((async () => {
+    const copia = caches.match(abrir ? '/app/' : r.url), rede = fetch(r);
+    let veio = false; const fim = () => { veio = true; };
+    rede.then(fim, fim);
+    const demorou = new Promise((ok) => { setTimeout(ok, Date.now() < lenta ? 1000 : 6000); }).then(async () => { const c = await copia; if (c && !veio) lenta = Date.now() + 30000; return c || rede; });
+    try { return await Promise.race([rede, demorou]); } catch (err) { const c = await copia; if (c) return c; throw err; }
+  })());
+});
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 

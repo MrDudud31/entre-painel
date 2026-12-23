@@ -2061,3 +2061,37 @@ html.v2 .link-btn { min-height: 40px; margin-top: 0; }
 /* Ajustes: botões um embaixo do outro sem encostar (Minha conta). */
 .set-page > .btn.block + .btn.block { margin-top: 10px; }
 .set-page > .btn.block + h4 { margin-top: 24px; }
+/* Agenda: o número do dia fechado (domingo, feriado) sumia quando ele estava escolhido, branco no branco. */
+html.v2 .hero .week button.sel.closed b { color: var(--hero, #1F7A56); text-decoration: line-through; }
+.two > label { min-width: 0; }
+.two input[type=date], .two input[type=time] { min-width: 0; width: 100%; }
+/* "Próximas vagas" em Marcar e Mudar horário */
+.vaga { display: flex; align-items: center; gap: 6px; padding: 6px 0; }
+.vaga b { flex: 0 0 72px; font-size: .88rem; white-space: nowrap; }
+.vaga .btn.small { flex: 1 1 0; min-width: 0; padding-inline: 4px; font-variant-numeric: tabular-nums; }
+/* Gastos do mês */
+.neg { color: var(--bad); }
+.rep-card small b { display: inline; font: inherit; font-weight: 700; }
+.rep-card small b.pos { color: var(--ok, #1F7A56); }
+.com-row > .icon-btn { flex: 0 0 auto; width: 36px; height: 36px; margin: -6px -6px -6px 4px; font-size: .9rem; color: var(--muted); }
+.com-row > span { flex: 1; min-width: 0; }
+/* Sinal por Pix na página de agendar */
+.ag2-sinal { width: 100%; box-sizing: border-box; margin: 6px 0 14px; padding: 16px; border-radius: 22px; background: var(--card, #fff); text-align: center; }
+.ag2-sinal b { font-size: 1.1rem; }
+.ag2-sinal p { margin: 4px 0 12px; }
+.ag2-sinal .ag2-fine { margin: 12px 0 0; }
+/* Duas fichas da mesma pessoa */
+.twin { display: block; width: 100%; text-align: left; border: 0; font: inherit; color: inherit; cursor: pointer; }
+.twin b, .twin small { display: block; }
+.twin small { color: var(--muted); margin-top: 2px; }
+/* Agenda sem internet */
+#offline { min-height: 100dvh; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+#offline header { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: calc(18px + env(safe-area-inset-top)) 20px 18px; background: #0E1D18; color: #fff; }
+#offline header small { flex: 0 0 100%; opacity: .75; }
+#offline header h1 { flex: 1; margin: 0; font-size: 1.6rem; }
+#offline .off-body { max-width: 640px; margin: 0 auto; padding: 16px; }
+#offline .row, .sheet-body .row { cursor: default; }
+#offline .muted, .sheet-body .sec-title + .muted { padding-left: 6px; }
+/* Convite da equipe */
+.msg-preview { padding: 14px 16px; border-radius: 16px; background: var(--mint-soft, rgba(31, 122, 87, .1)); overflow-wrap: anywhere; user-select: text; }
+h4.mt { margin-top: 26px; }
