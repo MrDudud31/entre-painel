@@ -2419,7 +2419,7 @@
   /** Horário fixo: os próximos da mesma pessoa, com o mesmo serviço, profissional, dia da semana e hora. Vale também para os marcados um a um. */
   async function fixedNext(b) {
     if (b.status === 'block' || (!b.client_id && !b.client_name)) return [];
-    const p = partsOf(b.starts_at), q = sb.from('bookings').select('id, starts_at, ends_at, status, staff_id, buffer_min').eq('business_id', S.biz.id).in('status', ['pending', 'confirmed']).gt('starts_at', b.starts_at).order('starts_at').limit(200);
+    const p = partsOf(b.starts_at), q = sb.from('bookings').select('id, starts_at, ends_at, status, staff_id, buffer_min, price_cents, paid_cents, paid_at, deposit_cents, package_id, part1_at').eq('business_id', S.biz.id).in('status', ['pending', 'confirmed']).gt('starts_at', b.starts_at).order('starts_at').limit(200);
     const same = (x, k, v) => (v == null ? x.is(k, null) : x.eq(k, v));
     let r = same(same(same(q, 'service_id', b.service_id), 'staff_id', b.staff_id), 'client_id', b.client_id).eq('for_other', !!b.for_other); // mãe e filho na mesma ficha: cada um com os seus
     if (!b.client_id || b.for_other) r = r.eq('client_name', b.client_name); // irmãos no mesmo dia e hora são pessoas diferentes
@@ -2514,12 +2514,24 @@
 
   /** Mudar dia, hora ou profissional de um horário que ainda não passou. Antes só dava para cancelar e marcar de novo. */
   /** Leva os próximos de um horário fixo para o mesmo dia da semana e hora novos. Os que não couberem ficam como estavam. */
-  async function moveNext(l, dias, time, staffId, encaixe) {
+  /** Dá para trocar o preço e o tempo deste horário? Pago ou de pacote, não. */
+  const contaLivre = (b) => !b.package_id && (!b.paid_at || soSinal(b));
+  /** O preço e o tempo de outra pessoa para este horário, se forem outros. null = nada a decidir. */
+  function outraConta(b, id) {
+    const svcs = [b.service_id, ...(b.extra_service_ids || [])].filter(Boolean);
+    if (!svcs.length || !id || id === b.staff_id || !contaLivre(b)) return null;
+    const { duration_min, price_cents } = svcWith({ ids: svcs }, id);
+    return Number.isFinite(duration_min) && (duration_min !== (new Date(b.ends_at) - new Date(b.starts_at)) / MIN || price_cents !== b.price_cents) ? { duration_min, price_cents } : null;
+  }
+  const contaTxt = (x) => `${x.duration_min} min · ${brl(x.price_cents)}`;
+  /** nova = { de, para }: a conta de quem vai atender, só nos que estavam iguais ao primeiro (o que o dono combinou à parte fica). */
+  async function moveNext(l, dias, time, staffId, encaixe, nova = null) {
     const made = [], skipped = [], falhou = []; // falhou = internet ou banco: não é "ocupado"
     for (const x of dias > 0 ? [...l].reverse() : l) { // indo para a frente, começa pelo último: um não entra no lugar do outro
-      const antes = partsOf(x.starts_at).date, d = addDays(antes, dias), s = localToUtc(d, time, tz()), e = new Date(s.getTime() + (new Date(x.ends_at) - new Date(x.starts_at)));
+      const antes = partsOf(x.starts_at).date, d = addDays(antes, dias), s = localToUtc(d, time, tz()), tinha = new Date(x.ends_at) - new Date(x.starts_at);
+      const troca = nova && contaLivre(x) && tinha === nova.de.duration_min * MIN && x.price_cents === nova.de.price_cents, e = new Date(s.getTime() + (troca ? nova.para.duration_min * MIN : tinha));
       let r = null, caiu = false;
-      try { if (await fits(d, time, (e - s) / MIN, x.buffer_min, staffId, encaixe, x.id)) r = await sb.from('bookings').update({ starts_at: s.toISOString(), ends_at: e.toISOString(), staff_id: staffId, reminded_at: null, reminder_message_id: null, presence_at: null }).eq('id', x.id).eq('starts_at', x.starts_at).in('status', ['pending', 'confirmed']).select('id'); caiu = !!r?.error && r.error.code !== '23P01'; } catch { caiu = true; }
+      try { if (await fits(d, time, (e - s) / MIN, x.buffer_min, staffId, encaixe, x.id)) r = await sb.from('bookings').update({ starts_at: s.toISOString(), ends_at: e.toISOString(), staff_id: staffId, reminded_at: null, reminder_message_id: null, presence_at: null, ...(troca ? { price_cents: nova.para.price_cents } : {}) }).eq('id', x.id).eq('starts_at', x.starts_at).in('status', ['pending', 'confirmed']).select('id'); caiu = !!r?.error && r.error.code !== '23P01'; } catch { caiu = true; }
       if (r?.data?.length) made.push(d); else (caiu ? falhou : skipped).push(antes);
     }
     return { made, skipped: skipped.sort(), falhou: falhou.sort() };
@@ -2538,9 +2550,12 @@
     const svcs = [b.service_id, ...(b.extra_service_ids || [])].filter(Boolean);
     const who = svcs.length ? staffForAll(svcs) : S.staff.filter((x) => x.active).map((x) => x.id);
     if (b.staff_id && !who.includes(b.staff_id)) who.unshift(b.staff_id); // já estava com essa pessoa: continua valendo
-    const avisa = b.status === 'confirmed' && b.client_id;
+    const avisa = b.status === 'confirmed' && b.client_id, hoje = { duration_min: dur, price_cents: b.price_cents };
+    const outra = () => outraConta(b, form.staff.value);
+    const vale = () => (form.elements.conta?.value === 'nova' && outra()) || hoje;
     const form = sheet('Mudar horário', `<p><b>${esc(bookingName(b))}</b><br>${bkSvc(b) ? esc(bkSvc(b)) + ' · ' : ''}${esc(whenLabel(b.starts_at))}</p>
       <label>Com quem<select name="staff">${who.map((id) => `<option value="${id}" ${id === b.staff_id ? 'selected' : ''}>${esc(staffName(id))}</option>`).join('')}</select></label>
+      <div id="mvConta" hidden></div>
       <label>Dia<input type="date" name="date" value="${p.date}" min="${today()}" required></label>
       <label>Horário<select name="slot"></select></label>
       <label class="other-time" hidden>Outro horário (encaixe)<input type="time" name="time" step="300"></label>
@@ -2551,16 +2566,16 @@
     { submitText: 'Mudar', onSubmit: async (f) => {
       const day = String(f.get('date')), time = f.get('slot') === 'outro' ? String(f.get('time') || '') : String(f.get('slot') || ''), staffId = f.get('staff') || null;
       if (!/^\d{2}:\d{2}$/.test(time)) throw new Error('Escolha o horário.');
-      const starts = localToUtc(day, time, tz()), ends = new Date(starts.getTime() + dur * MIN);
+      const conta = vale(), starts = localToUtc(day, time, tz()), ends = new Date(starts.getTime() + conta.duration_min * MIN);
       if (starts.getTime() === new Date(b.starts_at).getTime() && staffId === b.staff_id) throw new Error('Escolha outro dia, horário ou profissional.');
       if (starts < new Date()) throw new Error('Esse horário já passou.');
       // O lembrete da véspera vale de novo para o horário novo. Só muda se ninguém mudou ou cancelou enquanto a tela estava aberta.
-      const novo = { starts_at: starts.toISOString(), ends_at: ends.toISOString(), staff_id: staffId, reminded_at: null, reminder_message_id: null, presence_at: null };
+      const novo = { starts_at: starts.toISOString(), ends_at: ends.toISOString(), staff_id: staffId, reminded_at: null, reminder_message_id: null, presence_at: null, ...(conta === hoje ? {} : { price_cents: conta.price_cents }) };
       const ok = must(await sb.from('bookings').update(novo).eq('id', b.id).eq('starts_at', b.starts_at).in('status', ['pending', 'confirmed']).select('id'));
       if (!ok.length) throw new Error('Esse horário acabou de ser alterado. Feche e abra de novo.');
       store.set('lembrados', JSON.stringify([...sentGet('lembrados')].filter((x) => x !== b.id)));
       if (b.status === 'confirmed') tellTeam(b.id, 'mudou', b.staff_id);
-      const mais = f.get('todos') ? await moveNext(prox, daysBetween(p.date, day), time, staffId, f.get('slot') === 'outro') : { made: [], skipped: [], falhou: [] };
+      const mais = f.get('todos') ? await moveNext(prox, daysBetween(p.date, day), time, staffId, f.get('slot') === 'outro', conta === hoje ? null : { de: hoje, para: conta }) : { made: [], skipped: [], falhou: [] };
       S.ins = null; S.day = day;
       closeSheet();
       const parados = [...mais.skipped.map((d) => [d, 'ocupado ou fechado']), ...mais.falhou.map((d) => [d, 'não consegui salvar'])].sort((x, y) => x[0].localeCompare(y[0]));
@@ -2579,7 +2594,7 @@
       form.slot.innerHTML = '<option value="">Carregando…</option>';
       const rows = await busyOn(day, b.id);
       if (n !== seq) return;
-      const slots = freeSlots({ date: day, tz: tz(), durationMin: dur, bufferMin: b.buffer_min, slotMinutes: S.biz.slot_minutes, hours: hoursOn(day), busy: rows, staffIds: [form.staff.value].filter(Boolean), now: new Date() });
+      const slots = freeSlots({ date: day, tz: tz(), durationMin: vale().duration_min, bufferMin: b.buffer_min, slotMinutes: S.biz.slot_minutes, hours: hoursOn(day), busy: rows, staffIds: [form.staff.value].filter(Boolean), now: new Date() });
       form.slot.innerHTML = slots.map((s) => `<option value="${s.time}">${s.time}</option>`).join('') + '<option value="outro">Outro horário (encaixe)…</option>';
       const quer = form._preTime || p.time; form._preTime = null;
       if (slots.some((s) => s.time === quer)) form.slot.value = quer;
@@ -2587,8 +2602,14 @@
       hint.textContent = slots.length ? `${slots.length} horário${slots.length > 1 ? 's' : ''} livre${slots.length > 1 ? 's' : ''}.` : 'Sem horário livre neste dia. Use "encaixe" se quiser marcar assim mesmo.';
       $('.other-time', form).hidden = form.slot.value !== 'outro';
     };
-    const vagas = bindVagas(form, () => ({ ids: [form.staff.value].filter(Boolean), dur, buf: b.buffer_min, menos: [b.id] }), (d, h) => { form.date.value = d; form._preTime = h; fill().catch(fatal); });
-    form.staff.onchange = form.date.onchange = () => fill().catch(fatal);
+    const vagas = bindVagas(form, () => ({ ids: [form.staff.value].filter(Boolean), dur: vale().duration_min, buf: b.buffer_min, menos: [b.id] }), (d, h) => { form.date.value = d; form._preTime = h; fill().catch(fatal); });
+    const caixa = $('#mvConta', form);
+    const mostraConta = () => {
+      const x = outra(), nome = firstName(staffName(form.staff.value)); caixa.hidden = !x;
+      caixa.innerHTML = x ? `<p class="hint">Com ${esc(nome)}, o preço ou o tempo é outro. Qual vale neste horário?</p><div class="pay-opts two" role="radiogroup" aria-label="Preço e tempo deste horário"><label><input type="radio" name="conta" value="" checked><span>Como está<small>${esc(contaTxt(hoje))}</small></span></label><label><input type="radio" name="conta" value="nova"><span>De ${esc(nome)}<small>${esc(contaTxt(x))}</small></span></label></div>` : '';
+    };
+    caixa.onchange = form.date.onchange = () => fill().catch(fatal);
+    form.staff.onchange = () => { mostraConta(); fill().catch(fatal); };
     form.slot.onchange = () => { $('.other-time', form).hidden = form.slot.value !== 'outro'; };
     fill().catch(fatal);
   }
@@ -4569,13 +4590,16 @@
   const ABS_DIAS = 14;
   /** Para cada horário: quem pode ficar com ele na mesma hora, e os dois próximos dias com vaga da própria pessoa, na hora mais perto.
    *  O que já foi oferecido a um conta como ocupado para os outros. */
-  function absentPlan(l, staffId, day, hoje, depois, now = new Date()) {
+  function absentPlan(l, staffId, day, hoje, depois, now = new Date(), conta = () => null) {
     const T = (x) => new Date(x).getTime(), novos = []; // lugares já oferecidos neste plano
     const livre = (rows, id, s, e) => ![...rows, ...novos].some((r) => (r.staff_id === id || r.staff_id == null) && T(r.starts_at) < e && T(r.ends_at) + (Number(r.buffer_min) || 0) * MIN > s);
     return l.map((b) => {
       const s = T(b.starts_at), dur = (T(b.ends_at) - s) / MIN, buf = Number(b.buffer_min) || 0, e = s + dur * MIN, hora = minOf(partsOf(b.starts_at).time);
       const svcs = [b.service_id, ...(b.extra_service_ids || [])].filter(Boolean), quem = (svcs.length ? staffForAll(svcs) : S.staff.filter((p) => p.active).map((p) => p.id)).filter((id) => id !== staffId);
       const troca = quem.filter((id) => livre(hoje, id, s, e + buf * MIN)), dias = [];
+      // Com o preço e o tempo de quem vai ficar: só se forem outros, e se o tempo couber na agenda e antes de fechar.
+      const aberto = (fim) => hoursOn(day).some((h) => T(localToUtc(day, h.opens.slice(0, 5), tz())) <= s && fim <= T(localToUtc(day, h.closes.slice(0, 5), tz())));
+      const nova = quem.map((id) => ({ id, ...conta(b, id) })).filter((x) => x.duration_min && livre(hoje, x.id, s, s + (x.duration_min + buf) * MIN) && aberto(s + x.duration_min * MIN));
       for (let k = 1; k <= ABS_DIAS && dias.length < 2; k++) {
         const d = addDays(day, k), ini = T(dayStartIso(d)), fim = T(dayStartIso(addDays(d, 1)));
         const busy = [...depois.filter((r) => T(r.starts_at) < fim && T(r.ends_at) > ini), ...novos, ...offHours(S.staff, d, tz())];
@@ -4584,7 +4608,7 @@
       }
       const lugar = troca[0] ? { staff_id: troca[0], starts_at: b.starts_at, ends_at: b.ends_at, buffer_min: buf } : dias[0] && { staff_id: staffId, starts_at: localToUtc(dias[0].d, dias[0].time, tz()).toISOString(), ends_at: new Date(localToUtc(dias[0].d, dias[0].time, tz()).getTime() + dur * MIN).toISOString(), buffer_min: buf };
       if (lugar) novos.push(lugar);
-      return { b, troca, dias, dur };
+      return { b, troca, nova, dias, dur };
     });
   }
   async function openAbsent(date) {
@@ -4613,9 +4637,9 @@
         busyOn(dia), bookedBetween(addDays(dia, 1), addDays(dia, ABS_DIAS))]);
       if (n !== seq) return;
       const l = must(doDia).filter((b) => new Date(b.starts_at) > new Date());
-      plano = absentPlan(l, id, dia, hoje.filter((r) => !l.some((b) => b.id === r.id)), depois);
-      box.innerHTML = l.length ? `<h4>${l.length === 1 ? '1 horário marcado' : `${l.length} horários marcados`}</h4>${plano.map(({ b, troca, dias }) => `<div class="abs-row"><b>${esc(partsOf(b.starts_at).time)} ${esc(bookingName(b))}</b><small>${esc(bkSvc(b))}${b.status === 'pending' ? ' · a confirmar' : ''}</small>
-        <select name="p_${b.id}" aria-label="O que fazer com ${esc(bookingName(b))}">${troca.map((x) => `<option value="s:${x}">Passar para ${esc(staffName(x))}, na mesma hora</option>`).join('')}${dias.map((x) => `<option value="d:${x.d} ${x.time}">Mudar para ${esc(relDay(x.d))} às ${x.time}</option>`).join('')}<option value="x">Cancelar</option><option value="" ${troca.length ? '' : 'selected'}>Deixar como está</option></select></div>`).join('')}`
+      plano = absentPlan(l, id, dia, hoje.filter((r) => !l.some((b) => b.id === r.id)), depois, new Date(), outraConta);
+      box.innerHTML = l.length ? `<h4>${l.length === 1 ? '1 horário marcado' : `${l.length} horários marcados`}</h4>${plano.map(({ b, troca, nova, dias, dur }) => `<div class="abs-row"><b>${esc(partsOf(b.starts_at).time)} ${esc(bookingName(b))}</b><small>${esc(bkSvc(b))}${b.status === 'pending' ? ' · a confirmar' : ''}</small>
+        <select name="p_${b.id}" aria-label="O que fazer com ${esc(bookingName(b))}">${troca.map((x) => `<option value="s:${x}">Passar para ${esc(staffName(x))}, na mesma hora${outraConta(b, x) ? `, como está: ${esc(contaTxt({ duration_min: dur, price_cents: b.price_cents }))}` : ''}</option>`).join('')}${nova.map((x) => `<option value="n:${x.id}">Passar para ${esc(staffName(x.id))} com o preço e o tempo de ${esc(firstName(staffName(x.id)))}: ${esc(contaTxt(x))}</option>`).join('')}${dias.map((x) => `<option value="d:${x.d} ${x.time}">Mudar para ${esc(relDay(x.d))} às ${x.time}</option>`).join('')}<option value="x">Cancelar</option><option value="" ${troca.length ? '' : 'selected'}>Deixar como está</option></select></div>`).join('')}`
         : `<p class="hint">Ninguém marcado com ${act.length > 1 ? 'essa pessoa' : 'você'}${dia === t ? ' daqui para a frente' : ''} nesse dia.</p>`;
       $('#absTell', form).hidden = !l.some((b) => b.clients?.phone || b.client_id); pronto = `${id} ${dia}`;
     };
@@ -4625,11 +4649,12 @@
   /** Grava o plano, um por um. Devolve o que deu certo, o que ficou como estava e quem falta avisar. */
   async function saveAbsent(plano, staffId, dia, { avisa, bloqueia }) {
     const r = { passou: 0, mudou: 0, cancelou: 0, ficou: [], falta: [], bloqueou: false };
-    for (const { b, dur, para } of plano) {
+    for (const { b, dur, para, nova = [] } of plano) {
       if (!para) { r.ficou.push(b); continue; }
       const novo = { reminded_at: null, reminder_message_id: null, presence_at: null }; let tipo;
       if (para === 'x') tipo = 'cancelled';
       else if (para.startsWith('s:')) { tipo = 'pessoa'; novo.staff_id = para.slice(2); }
+      else if (para.startsWith('n:')) { const x = nova.find((y) => y.id === para.slice(2)); tipo = 'pessoa'; Object.assign(novo, { staff_id: x.id, price_cents: x.price_cents, ends_at: new Date(new Date(b.starts_at).getTime() + x.duration_min * MIN).toISOString() }); }
       else { const [d, h] = para.slice(2).split(' '), s = localToUtc(d, h, tz()); tipo = 'mudou'; Object.assign(novo, { starts_at: s.toISOString(), ends_at: new Date(s.getTime() + dur * MIN).toISOString() }); }
       if (tipo === 'cancelled' && avisa) { // a função cancela, avisa a pessoa e quem atende
         const { data, error } = await sb.functions.invoke('enviar', { body: { agendamento_id: b.id, status: 'cancelled' } }).catch((error) => ({ error }));

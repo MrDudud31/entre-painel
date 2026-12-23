@@ -575,6 +575,11 @@ legend { font-size: .9rem; font-weight: 600; padding: 0 .3rem; }
 .msg.client { align-self: flex-start; background: var(--bubble-in); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
 .msg.assistant { align-self: flex-end; background: var(--bubble-bot); border-bottom-right-radius: 4px; }
 .msg.owner { align-self: flex-end; background: var(--bubble-me); color: var(--brand-ink); border-bottom-right-radius: 4px; }
+/* O balão do dono é verde-escuro nos dois modos: letra branca, e o "não entregue" num fundo claro. Vermelho direto no verde sumia (contraste 1,1). */
+html.v2 .msg.owner { color: #fff; }
+html.v2 .msg.owner .who, html.v2 .msg.owner .at { opacity: .95; }
+html.v2 .msg .err { background: #FDE4E1; color: #A3201A; border-radius: 8px; padding: .1rem .4rem; }
+html.v2 .msg small.err { margin-top: .3rem; padding: .3rem .5rem; }
 .composer {
   position: sticky; bottom: calc(66px + env(safe-area-inset-bottom)); background: var(--solid);
   padding: 8px 0 6px; border-top: 1px solid var(--line);
@@ -832,6 +837,7 @@ dialog#sheet::backdrop { background: rgba(20, 12, 16, .45); }
 .pay-opts, .seg:has(.seg-opt) { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 1rem; }
 .seg:has(.seg-opt) { background: none; padding: 0; }
 .pay-opts label, .seg-opt { margin: 0; position: relative; }
+.pay-opts.two { grid-template-columns: 1fr 1fr; } .pay-opts.two small { display: block; font-size: .82rem; font-weight: 500; }
 .pay-opts input, .seg-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .pay-opts span, .seg-opt span { display: grid; place-items: center; min-height: 44px; padding: .4rem; border: 1.5px solid var(--line); border-radius: calc(var(--radius) * .6); background: var(--solid); font-weight: 600; font-size: .9rem; text-align: center; cursor: pointer; }
 .pay-opts input:checked + span, .seg-opt input:checked + span { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
@@ -1316,7 +1322,7 @@ html.v2 #view.enter > .paper { animation: paper-up .38s cubic-bezier(.2, .8, .2,
 .hero.small .hero-art { width: 120px; top: calc(8px + env(safe-area-inset-top)); right: 4px; }
 .hero-title { margin: 0; font-family: var(--font-display); font-size: 30px; font-weight: 800; letter-spacing: -.03em; line-height: 1.05; max-width: 64%; text-wrap: balance; }
 .hero.small .hero-title { font-size: 28px; max-width: 70%; }
-.hero-kicker { display: block; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: rgba(255, 255, 255, .75); margin-bottom: 2px; }
+.hero-kicker { display: block; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: rgba(255, 255, 255, .92); margin-bottom: 2px; }
 .hero-sub { margin: .45rem 0 0; color: rgba(255, 255, 255, .85); font-size: 15px; max-width: 64%; }
 .hero-sub b { color: #fff; }
 .hero-top { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
@@ -1336,11 +1342,11 @@ html.v2 #view.enter > .paper { animation: paper-up .38s cubic-bezier(.2, .8, .2,
 html.v2 .hero:has(.hero-nav) .hero-art { display: none; }
 html.v2 .hero .week { margin: 16px 0 0; gap: 6px; }
 html.v2 .hero .week button { background: rgba(255, 255, 255, .12); border: 0; color: #fff; border-radius: 14px; padding: 7px 0 5px; }
-html.v2 .hero .week small { color: rgba(255, 255, 255, .7); font-size: 11px; font-weight: 700; }
+html.v2 .hero .week small { color: #fff; font-size: 11px; font-weight: 700; }
 html.v2 .hero .week b { font-family: var(--font-display); font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
-html.v2 .hero .week i { color: #FFD9B3; font-size: 11px; }
+html.v2 .hero .week i { color: #FFE9D2; font-size: 11px; }
 html.v2 .hero .week .closed { background: transparent; }
-html.v2 .hero .week .closed b { color: rgba(255, 255, 255, .6); font-weight: 700; }
+html.v2 .hero .week .closed b { color: rgba(255, 255, 255, .85); font-weight: 700; }
 html.v2 .hero .week .today { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .45); }
 html.v2 .hero .week .sel { background: #fff; color: var(--hero); }
 html.v2 .hero .week .sel small, html.v2 .hero .week .sel i { color: var(--hero); }
@@ -1485,7 +1491,7 @@ html.v2 details.set-page { padding-top: 16px; }
 /* Barra de abas: translúcida, como no iPhone */
 html.v2 .tabs { background: rgba(248, 249, 246, .86); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-top: .5px solid rgba(0, 0, 0, .14); }
 html.v2[data-mode="dark"] .tabs { background: rgba(16, 24, 21, .86); border-top-color: rgba(255, 255, 255, .1); }
-html.v2 .tabs button { padding: 8px 2px 6px; font-size: 11px; font-weight: 600; color: #8C9792; gap: 2px; }
+html.v2 .tabs button { padding: 8px 2px 6px; font-size: 11px; font-weight: 600; color: var(--muted); gap: 2px; }
 html.v2 .tabs svg { width: 26px; height: 26px; stroke-width: 1.9; transform: none; }
 html.v2 .tabs button.active { color: var(--brand); font-weight: 700; }
 html.v2 .tabs button.active svg { stroke: var(--brand); fill: var(--brand-soft); transform: none; }
@@ -1546,6 +1552,7 @@ html.v2 .sb-all summary { min-height: 36px; font-size: 14px; }
 .lg-top { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 14px; padding-top: calc(60px + env(safe-area-inset-top)); }
 .lg-top .logo-badge { width: 88px; height: 90px; border-radius: 0; background: none; }
 .lg-top .logo-badge .entre-logo { width: 88px; }
+#login .logo-badge { background: none; } /* com #login: o ":root .logo-badge" lá embaixo punha um quadrado verde que cortava o círculo */
 .lg-word { display: flex; flex-direction: column; align-items: center; gap: 5px; }
 .lg-word b { font-size: 31px; font-weight: 800; letter-spacing: -.035em; line-height: 1; }
 .lg-word small { font-size: 16px; font-weight: 500; color: #D5EFE2; }
@@ -1560,6 +1567,7 @@ html.v2 .sb-all summary { min-height: 36px; font-size: 14px; }
 .lg-sheet .error { margin: 0; min-height: 0; text-align: center; color: #C0392B; font-size: 14px; }
 .lg-sheet .error:empty { display: none; }
 .lg-sheet .hint { margin: 0; text-align: center; color: #5E6E67; font-size: 14px; }
+.lg-sheet .link-btn { color: #1F7A57; } /* a folha é sempre clara; no modo escuro vinha a cor do fundo escuro, e "Esqueci minha senha" quase sumia */
 .lg-safe { margin: 4px 0 0; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; color: #5E6E67; }
 .lg-safe svg { width: 14px; height: 14px; fill: none; stroke: #1F7A57; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 #login.intro .lg-top { visibility: hidden; }
@@ -1964,7 +1972,8 @@ html.v2[data-mode="dark"] .ag2-mini, html.v2[data-mode="dark"] .ag2-logo { backg
 .pc-legend span { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 99px; font-size: 14px; font-weight: 700; background: color-mix(in srgb, var(--pc) 14%, transparent); color: var(--ink); }
 .pc-legend i, .pc-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--pc); display: inline-block; flex: none; }
 html.v2 .paper .row.booking.has-pc .time, .row.booking.has-pc .time { background: var(--pc); color: #fff; }
-html.v2 .paper .row.booking.has-pc .time small { color: #fff; opacity: .85; }
+html.v2 .paper .row.booking.has-pc .time small, .row.booking.has-pc .time small { color: #fff; opacity: .95; }
+.row.booking.has-pc .time { padding: 6px 0; border-radius: 14px; } /* na ficha do cliente, como na Agenda: a hora de fim sumia no verde */
 .gcol .ghead { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .gcol .gb.st-confirmed, .gcol .gb.st-pending, .gcol .gb.st-done { background: color-mix(in srgb, var(--pc) 18%, var(--card, #fff)); border-left: 4px solid var(--pc); }
 .gcol .gb.st-pending { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--pc) 18%, var(--card, #fff)) 0 8px, color-mix(in srgb, var(--pc) 8%, var(--card, #fff)) 8px 16px); }
