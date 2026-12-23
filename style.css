@@ -2172,3 +2172,36 @@ h4.mt { margin-top: 26px; }
   #folha .off td { background: #eee; }
   #folha .blank td { height: 30px; }
 }
+/* Alguém não vem */
+#absBox { margin-bottom: 14px; }
+.abs-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.abs-row b, .abs-row small { display: block; }
+.abs-row small { color: var(--muted); }
+.abs-row select { margin: 8px 0 0; }
+/* A semana inteira */
+.gcols.wk { grid-template-columns: repeat(7, minmax(var(--wk), 1fr)); gap: 4px; min-width: calc(7 * (var(--wk) + 4px)); }
+.gcol.wk .ghead { width: 100%; height: 32px; margin: 0 0 4px; padding: 0; border: 0; border-radius: 10px; background: var(--chip-muted); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.gcol.wk .ghead.hoje { color: var(--brand); }
+.gcol.wk .ghead.sel { background: var(--brand); color: #fff; }
+.gcol.wk .gb { padding: 2px 4px; overflow: hidden; }
+.gcol.wk .gb b { font-size: 11.5px; line-height: 1.2; }
+.gcol.wk .gb small { font-size: 10.5px; line-height: 1.2; }
+#weekWrap .gtimes { position: sticky; left: 0; z-index: 3; background: var(--card); }
+/* Cancelados do dia */
+.canc { margin-top: 12px; }
+.canc > summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+/* Venda com quantidade */
+.sale-two { grid-template-columns: 1fr 96px !important; }
+.sale-two[hidden] { display: none; }
+/* Ajuda e novidades */
+.aj { border-bottom: 1px solid var(--line); padding: 4px 0; }
+.aj > summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
+.aj ol { margin: 0 0 10px; padding-left: 22px; }
+.aj li { margin: 0 0 6px; }
+.aj .btn { margin: 0 0 12px; }
+html.v2 .paper > .news-card { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.news-card .grow { flex: 1; min-width: 0; }
+.news-card b, .news-card small { display: block; }
+.news-card small { color: var(--muted); }
+/* Vale-presente */
+.poster.gift { max-width: 340px; }

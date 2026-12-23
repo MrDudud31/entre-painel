@@ -70,4 +70,15 @@
     c.fillStyle = '#12241F'; c.font = `700 52px ${F}`; c.fillText('Aponte a câmera para o código', W / 2, 1490);
     c.font = `500 40px ${F}`; c.fillText('ou digite no navegador:', W / 2, 1570); const curto = url.replace(/^https?:\/\//, ''); cabe(curto, 700, 44, W - 140); c.fillText(curto, W / 2, 1635);
   };
+
+  /** Cartão do vale-presente: valor grande, de, para e o código. */
+  window.entreVale = (canvas, { nome, valor, de = '', para = '', codigo, ate = '' }) => {
+    const W = 1200, H = 750, c = canvas.getContext('2d'), F = '"Inter", system-ui, -apple-system, "Segoe UI", sans-serif'; canvas.width = W; canvas.height = H;
+    const cabe = (t, peso, px, larg) => { do { c.font = `${peso} ${px}px ${F}`; px -= 2; } while (px > 20 && c.measureText(t).width > larg); }, escreve = (t, x, y, peso, px, cor, larg = W - 160) => { c.fillStyle = cor; cabe(t, peso, px, larg); c.fillText(t, x, y); };
+    c.fillStyle = '#1F7A57'; c.fillRect(0, 0, W, H); for (const [x, y, r, cor] of [[1090, 90, 210, '#26915F'], [70, 700, 170, '#26915F'], [1040, 640, 60, '#F2994A'], [160, 90, 22, '#FFD66B']]) { c.fillStyle = cor; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+    c.textAlign = 'center'; escreve(nome, W / 2, 130, 700, 54, '#fff'); escreve('Vale-presente', W / 2, 210, 600, 46, '#D9EEE2'); escreve(valor, W / 2, 380, 800, 170, '#fff');
+    const quem = [para && `Para ${para}`, de && `de ${de}`].filter(Boolean).join(', '); if (quem) escreve(quem[0].toUpperCase() + quem.slice(1), W / 2, 460, 600, 42, '#fff');
+    c.fillStyle = '#fff'; c.fillRect(W / 2 - 260, 510, 520, 120); c.fillStyle = '#12241F'; c.font = `800 72px ui-monospace, Menlo, Consolas, monospace`; c.fillText(codigo.split('').join(' '), W / 2, 594, 480);
+    escreve(ate ? `Diga este código no atendimento. Vale até ${ate}.` : 'Diga este código no atendimento.', W / 2, 690, 500, 34, '#D9EEE2');
+  };
 })();

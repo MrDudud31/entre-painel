@@ -106,6 +106,8 @@
 
   const v1 = uid(), v2 = uid();
   const db = {
+    gifts: [],
+    products: [],
     month_goals: [],
     cash_closings: [],
     special_days: [],
@@ -206,12 +208,14 @@
         out = this.payload.map((p) => ({ id: uid(), created_at: agora, ...(DEFAULTS[this.t] || {}), ...p }));
         if (this.t === 'opening_hours' || this.t === 'staff_services') out.forEach((r) => delete r.id);
         rows.push(...out);
+        if (this.t === 'sales') out.forEach((x) => { const p = db.products.find((y) => y.id === x.product_id); if (p && p.stock != null) p.stock -= x.qty || 1; }); // no banco, um gatilho
         if (!this.ret) return { data: null, error: null };
       } else if (this.op === 'update') {
         out = rows.filter(match);
         out.forEach((r) => Object.assign(r, this.payload));
         if (!this.ret) return { data: null, error: null };
       } else if (this.op === 'delete') {
+        if (this.t === 'sales') rows.filter(match).forEach((x) => { const p = db.products.find((y) => y.id === x.product_id); if (p && p.stock != null) p.stock += x.qty || 1; });
         db[this.t] = rows.filter((r) => !match(r));
         return { data: null, error: null };
       } else {
@@ -256,8 +260,16 @@
           }
           if (name === 'pulso') { // igual ao banco: muda quando algo da agenda ou das conversas muda
             let h = 0; const poe = (t) => { for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; };
-            db.bookings.forEach((b) => poe([b.id, b.status, b.starts_at, b.staff_id, b.paid_cents, b.presence_at].join())); db.conversations.forEach((c) => poe([c.id, c.last_message_at, c.needs_human].join())); poe([db.waitlist.length, (db.sales || []).length].join());
+            db.bookings.forEach((b) => poe([b.id, b.status, b.starts_at, b.staff_id, b.paid_cents, b.presence_at].join())); db.conversations.forEach((c) => poe([c.id, c.last_message_at, c.needs_human].join())); poe([db.waitlist.length, (db.sales || []).length, (db.gifts || []).length].join());
             return { data: String(h), error: null };
+          }
+          if (name === 'usar_vale') { // mesma regra do banco (vale-presente.sql)
+            const b = db.bookings.find((x) => x.id === a.p_horario), g = db.gifts.find((x) => x.code === String(a.p_codigo || '').toUpperCase().replace(/[^A-Z0-9]/g, '')), no = (message) => ({ data: null, error: { message } });
+            if (!b.price_cents) return no('Ponha o valor do serviço primeiro, em "Mudar serviço ou valor".'); if (!g) return no('Não achei vale com esse código.');
+            const pago = b.paid_at ? b.paid_cents || 0 : 0, falta = b.price_cents - pago, usado = db.bookings.filter((x) => x.gift_id === g.id && x.status !== 'cancelled').reduce((s, x) => s + (x.part1_method === 'vale' ? x.part1_cents : 0) + (x.paid_method === 'vale' ? x.paid_cents - (x.part1_cents || 0) : 0), 0), saldo = g.cents - usado, usa = Math.min(saldo, falta);
+            if (falta <= 0) return no('Esse horário já está pago.'); if (saldo <= 0) return no('Esse vale já foi todo usado.'); if (pago && (usa < falta || b.part1_at)) return no('Esse horário já tem um pagamento, e o vale não cobre todo o resto. Use o vale em outro atendimento.');
+            if (!a.p_ver) Object.assign(b, { gift_id: g.id, part1_cents: pago ? b.paid_cents : null, part1_method: pago ? b.paid_method : null, part1_at: pago ? b.paid_at : null, paid_cents: pago + usa, paid_method: 'vale', paid_at: new Date().toISOString(), deposit_cents: !pago && usa < falta ? usa : b.deposit_cents });
+            return { data: { codigo: g.code, valor: g.cents, saldo, usa, falta: falta - usa, sobra: saldo - usa, de: g.de, para: g.para, vence: g.expires_on }, error: null };
           }
           if (name === 'juntar_clientes') { // igual ao banco: tudo passa para a ficha que fica
             const f = db.clients.find((c) => c.id === a.p_fica), s = db.clients.find((c) => c.id === a.p_some), cf = db.conversations.find((c) => c.client_id === f.id), cs = db.conversations.find((c) => c.client_id === s.id);

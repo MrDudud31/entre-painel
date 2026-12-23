@@ -75,7 +75,7 @@
   // Uma tela por vez (26/11, pedido do Eduardo): home (o negócio) › servico › prof (se tiver mais de um) › quando › dados.
   const S = {
     info: null, step: 'home', dir: 1, svcs: [], svc: null, prof: null, dias: null, data: null, horarios: null, hora: null,
-    nome: local.get('nome'), tel: local.get('tel'), obs: '', done: null, esperaDone: false, mine: null,
+    nome: local.get('nome'), tel: local.get('tel'), obs: '', outra: false, para: '', done: null, esperaDone: false, mine: null,
   };
   // Serviços escolhidos (26/11: pode ser mais de um; "Corte + Barba" vira um horário só, com a soma do tempo e do preço,
   // feito por uma pessoa que faz todos). S.svcs = ids na ordem do toque; S.svc = os mesmos ids com vírgula (vai para a função).
@@ -228,7 +228,8 @@
 
   async function send(form) {
     const f = new FormData(form);
-    S.nome = String(f.get('nome') || '').trim(); S.tel = String(f.get('tel') || '').trim(); S.obs = String(f.get('obs') || '').trim(); S.avisos = !!f.get('avisos');
+    S.nome = String(f.get('nome') || '').trim(); S.tel = String(f.get('tel') || '').trim(); S.obs = String(f.get('obs') || '').trim(); S.avisos = !!f.get('avisos'); S.outra = !!f.get('outra'); S.para = String(f.get('para') || '').trim();
+    if (S.outra && S.para.length < 2) return toast('Escreva o nome de quem vem.', 'bad');
     if (S.nome.length < 2) return toast('Escreva seu nome.', 'bad');
     if (S.tel.replace(/\D/g, '').length < 10) return toast('Escreva seu WhatsApp com DDD.', 'bad');
     const btn = submitBtn(form);
@@ -236,10 +237,10 @@
     try {
       const r = await api(null, {
         n: SLUG, servicos: S.svcs, prof: S.prof, data: S.data, hora: S.hora,
-        nome: S.nome, telefone: S.tel, obs: S.obs, aceita_avisos: !!f.get('avisos'), empresa_url: String(f.get('empresa_url') || ''),
+        nome: S.nome, telefone: S.tel, obs: S.obs, ...(S.outra ? { para: S.para } : {}), aceita_avisos: !!f.get('avisos'), empresa_url: String(f.get('empresa_url') || ''),
       });
       local.set('nome', S.nome); local.set('tel', S.tel);
-      S.done = { status: r.status, servico: svc().nome, com: r.resumo?.com || (S.prof ? profName(S.prof) : ''), data: S.data, hora: S.hora, preco: r.resumo?.preco, nome: S.nome, token: r.token || '', sinal: r.sinal || null, inicio: r.inicio || '', fim: r.fim || '' };
+      S.done = { status: r.status, servico: svc().nome, com: r.resumo?.com || (S.prof ? profName(S.prof) : ''), data: S.data, hora: S.hora, preco: r.resumo?.preco, nome: S.nome, para: S.outra ? S.para : '', token: r.token || '', sinal: r.sinal || null, inicio: r.inicio || '', fim: r.fim || '' };
       chime(); buzz([18, 60, 18]);
       sobe(fundo); // já marcou: o Voltar sai da página, e não reabre o formulário
       render(); window.scrollTo(0, 0);
@@ -395,6 +396,8 @@
       <form id="agForm" class="ag2-form" novalidate>
         <label>Seu nome<input name="nome" autocomplete="name" maxlength="80" required value="${esc(S.nome)}"></label>
         <label>Seu WhatsApp (com DDD)<input name="tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required placeholder="(11) 91234-5678" value="${esc(S.tel)}"></label>
+        <label class="switch ag2-optin"><input type="checkbox" name="outra" ${S.outra ? 'checked' : ''}><span>É para outra pessoa (filho, mãe…)</span></label>
+        <label id="paraBox" ${S.outra ? '' : 'hidden'}>Nome de quem vem<input name="para" autocomplete="off" maxlength="80" value="${esc(S.para)}"></label>
         <label>Alguma observação? <span class="muted small">(opcional)</span><input name="obs" maxlength="200" value="${esc(S.obs)}"></label>
         ${zap ? `<label class="switch ag2-optin"><input type="checkbox" name="avisos" ${S.avisos ? 'checked' : ''}><span>Quero receber a confirmação e o lembrete pelo WhatsApp. <a href="privacidade.html" target="_blank" rel="noopener">Privacidade</a></span></label>`
           : '<p class="ag2-fine"><a href="privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>'}
@@ -450,7 +453,7 @@
     const form = $('#agForm');
     if (form) {
       form.onsubmit = (e) => { e.preventDefault(); send(form); };
-      form.oninput = () => { const f = new FormData(form); S.nome = String(f.get('nome')); S.tel = String(f.get('tel')); S.obs = String(f.get('obs')); S.avisos = !!f.get('avisos'); };
+      form.oninput = () => { const f = new FormData(form); S.nome = String(f.get('nome')); S.tel = String(f.get('tel')); S.obs = String(f.get('obs')); S.avisos = !!f.get('avisos'); S.outra = !!f.get('outra'); S.para = String(f.get('para') || ''); $('#paraBox', form).hidden = !S.outra; };
     }
     const wf = $('#waitForm');
     if (wf) wf.onsubmit = (e) => { e.preventDefault(); sendWait(wf); };
@@ -605,18 +608,18 @@
     const ok = d.status === 'confirmed';
     // Só promete a confirmação no WhatsApp quando ela chega: negócio com WhatsApp ligado e caixinha marcada.
     const chega = n.tem_whatsapp !== false && S.avisos;
-    const msg = `Oi! Acabei de ${ok ? 'marcar' : 'pedir'} um horário pelo link: ${d.servico}${d.com ? ' com ' + d.com : ''}, ${dayLong(d.data)} às ${d.hora}. Meu nome é ${d.nome}.`;
+    const msg = `Oi! Acabei de ${ok ? 'marcar' : 'pedir'} um horário ${d.para ? `para ${d.para} ` : ''}pelo link: ${d.servico}${d.com ? ' com ' + d.com : ''}, ${dayLong(d.data)} às ${d.hora}. Meu nome é ${d.nome}.`;
     show(endPage(`<span class="ag2-ok">${CHECK}</span>
         <h2>${ok ? 'Horário marcado!' : 'Pedido enviado!'}</h2>
         <p class="ag2-lead">${ok ? 'Está tudo certo. Até lá!' : d.sinal ? 'Falta só o sinal para garantir.' : chega ? `Agora é só esperar: a confirmação de ${esc(n.nome)} chega pelo WhatsApp.` : `${esc(n.nome)} ainda vai confirmar.${d.token ? ' Veja a resposta no link do seu horário, aqui embaixo.' : ''}`}</p>
-        ${ticket(d.servico, d.com, d.data, d.hora, d.preco)}
+        ${ticket(d.para ? `${d.servico} · ${d.para}` : d.servico, d.com, d.data, d.hora, d.preco)}
         ${sinalHtml(d.sinal, n.nome)}
         ${n.whatsapp ? `<a class="ag2-go${d.sinal ? ' ghost' : ''}" target="_blank" rel="noopener" href="https://wa.me/${esc(n.whatsapp)}?text=${encodeURIComponent(msg + (d.token ? '\nMeu horário: ' + mineUrl(d.token) : ''))}">Mandar um oi no WhatsApp</a>
           <p class="ag2-fine">Mandando um oi, a confirmação chega certinho no seu WhatsApp.</p>` : ''}
         ${calendarLinks(`${d.servico} · ${n.nome}`, d.inicio, d.fim, n.endereco)}
         ${d.token ? `<p class="ag2-fine">${ok ? 'Precisa mudar ou cancelar? Use' : 'Veja a resposta, mude ou cancele:'} <a href="${esc(mineUrl(d.token))}">este link do seu horário</a> (guarde ou mande no WhatsApp).</p>` : ''}
         <button type="button" class="ag2-go ghost" id="again">Marcar outro horário</button>`));
-    $('#again').onclick = () => { Object.assign(S, { done: null, step: 'home', svcs: [], svc: null, prof: null, dias: null, data: null, horarios: null, hora: null, obs: '' }); S.dir = -1; render(); window.scrollTo(0, 0); };
+    $('#again').onclick = () => { Object.assign(S, { done: null, step: 'home', svcs: [], svc: null, prof: null, dias: null, data: null, horarios: null, hora: null, obs: '', outra: false, para: '' }); S.dir = -1; render(); window.scrollTo(0, 0); };
   }
 
   boot();
