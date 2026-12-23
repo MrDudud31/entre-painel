@@ -2095,3 +2095,80 @@ html.v2 .hero .week button.sel.closed b { color: var(--hero, #1F7A56); text-deco
 /* Convite da equipe */
 .msg-preview { padding: 14px 16px; border-radius: 16px; background: var(--mint-soft, rgba(31, 122, 87, .1)); overflow-wrap: anywhere; user-select: text; }
 h4.mt { margin-top: 26px; }
+/* Quem mexeu no horário */
+.log { margin-top: 14px; }
+.log summary { padding: 12px 0; font-weight: 600; color: var(--muted); cursor: pointer; }
+.log-line { margin: 0; padding: 10px 0; border-top: 1px solid var(--line, rgba(18, 36, 31, .1)); }
+.log-line small { display: block; margin-top: 2px; color: var(--muted); }
+/* De quem é a agenda: os nomes viraram botões */
+.pc-legend button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 5px 14px; border: 0; border-radius: 99px; font: inherit; font-size: 14px; font-weight: 700; background: color-mix(in srgb, var(--pc, #7A8580) 14%, transparent); color: var(--ink); cursor: pointer; }
+.pc-legend button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--pc, #7A8580); }
+.com-row .link-btn { display: block; min-height: 32px; font-size: 14px; }
+#toMine { margin-top: 12px; }
+/* Acerto da comissão */
+.com-row.sub { padding-left: 14px; border-top: 0; }
+.com-row.sub small { margin: 0; }
+.sheet-body > .btn.block + .btn.block { margin-top: 8px; }
+/* Cartaz do QR code */
+.poster { display: block; width: 100%; max-width: 300px; height: auto; margin: 0 auto 16px; border-radius: 14px; border: 1px solid var(--line); }
+/* Reajuste de preços */
+.rj .switch { flex: 1; margin: 0; }
+.rj .switch small { display: block; color: var(--muted); font-weight: 400; }
+.rj > input { width: 96px; flex: none; text-align: right; }
+/* Preço e tempo por pessoa */
+.own { margin: 4px 0 12px; }
+.own > summary { cursor: pointer; font-weight: 600; color: var(--brand); padding: 8px 0; }
+.own-row { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.own-row[hidden] { display: none; }
+.own-row b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.own-row label { display: flex; align-items: center; gap: 6px; margin: 0; width: auto; }
+.own-row input { width: 84px; margin: 0; }
+.ag2-price small { display: block; font-size: 11px; font-weight: 500; opacity: .75; }
+/* Link de uma pessoa só */
+.own-link .label { margin-top: 12px; }
+.ag2-with { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 16px auto 0; padding: 10px 16px; border-radius: 16px; background: var(--card); text-align: left; width: fit-content; max-width: 100%; }
+.ag2-with .ag2-av { width: 44px; height: 44px; font-size: 16px; flex: none; margin: 0; }
+.ag2-with b { overflow-wrap: anywhere; }
+.ag2-with a { display: block; font-size: 14px; font-weight: 600; color: var(--brand); }
+/* Respostas prontas */
+.qr-item { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.qr-item > [data-usa], .qr-item > span { flex: 1; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); font: inherit; text-align: left; overflow-wrap: anywhere; white-space: pre-line; }
+.qr-item > [data-usa] { cursor: pointer; }
+.qr-item > span { border-style: dashed; color: var(--muted); }
+.qr-item .link-btn { margin: 0; padding: 8px 4px; }
+.qr-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+#quick { margin: 0 0 8px; align-self: flex-start; }
+/* Fechar o caixa */
+.sheet-body > .btn.block + .banner { margin-top: 8px; }
+/* Meta do mês */
+.progress.goal { display: block; margin: 8px 0; }
+/* O ano inteiro */
+.year-row { display: block; width: 100%; padding: 12px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.year-row > span { display: flex; justify-content: space-between; gap: 12px; }
+.year-row > i { display: block; height: 10px; margin: 8px 0 6px; border-radius: 5px; background: var(--chip-muted); overflow: hidden; }
+.year-row > i::after { content: ""; display: block; width: var(--w); height: 100%; border-radius: 5px; background: var(--brand); }
+.year-row > small { color: var(--muted); }
+/* Quem mais vem */
+.top-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.top-row:last-child { border-bottom: 0; }
+.top-row .pend-info { flex: 1; min-width: 0; }
+.top-n { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--chip-muted); display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+.gone-seg + .gone-seg { margin-top: 8px; }
+/* Folha do dia: só existe no papel */
+#folha { display: none; }
+@media print {
+  body.tem-folha > *:not(#folha) { display: none !important; }
+  body.tem-folha { background: #fff !important; }
+  #folha { display: block; color: #000; background: #fff; font: 13px/1.35 system-ui, sans-serif; }
+  #folha section { break-after: page; }
+  #folha section:last-child { break-after: auto; }
+  #folha header { display: flex; justify-content: space-between; border-bottom: 2px solid #000; padding-bottom: 6px; }
+  #folha h1 { margin: 12px 0 8px; font-size: 22px; color: #000; }
+  #folha table { width: 100%; border-collapse: collapse; }
+  #folha th { text-align: left; font-size: 12px; }
+  #folha th, #folha td { border: 1px solid #999; padding: 7px 8px; vertical-align: top; color: #000; overflow-wrap: anywhere; }
+  #folha td:first-child { white-space: nowrap; font-weight: 700; }
+  #folha tr { break-inside: avoid; }
+  #folha .off td { background: #eee; }
+  #folha .blank td { height: 30px; }
+}

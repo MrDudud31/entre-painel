@@ -5,6 +5,7 @@
   const CFG = window.ENTRE_CONFIG;
   const API = window.ENTRE_AGENDAR_API || (CFG ? CFG.url + '/functions/v1/agendar' : '');
   const SLUG = (new URLSearchParams(location.search).get('n') || location.hash.slice(1) || '').trim().toLowerCase();
+  const COM = (new URLSearchParams(location.search).get('com') || '').trim().toLowerCase(); // link de uma pessoa só (24/12): nome-abc123, onde o fim é o começo do código dela
   const TOKEN = (new URLSearchParams(location.search).get('b') || '').trim(); // link secreto de um horário (ver/cancelar)
   const root = document.getElementById('ag');
 
@@ -63,7 +64,7 @@
     try {
       r = body
         ? await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-        : await fetch(url);
+        : await fetch(url).catch(() => new Promise((ok) => setTimeout(ok, 1200)).then(() => fetch(url))); // no 4G falha uma vez e passa: só leitura tenta de novo
     } catch { throw Object.assign(new Error('Sem internet. Confira a conexão e tente de novo.'), { status: 0 }); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(j.erro || 'Não deu certo. Tente de novo.'), { status: r.status });
@@ -90,6 +91,15 @@
     };
   };
   const svc = () => svcOf(S.svcs);
+  /** Preço e tempo desses serviços com uma pessoa (24/12: cada profissional pode ter o seu). */
+  const comPessoa = (ids, p) => { const l = ids.map((id) => { const s = S.info.servicos.find((x) => x.id === id); return (s.proprios || []).find((x) => x.id === p) || s; }); return { duracao: l.reduce((a, x) => a + x.duracao, 0), preco: l.every((x) => x.preco != null) ? l.reduce((a, x) => a + x.preco, 0) : null }; };
+  /** O que mostrar: se é igual com todo mundo, o valor; se muda, de quanto a quanto. */
+  function faixa(ids, quem) {
+    const l = (quem?.length ? quem : svcOf(ids).profissionais).map((p) => comPessoa(ids, p)), base = l.length ? l : [svcOf(ids)];
+    const pr = base.map((x) => x.preco), d = base.map((x) => x.duracao), min = Math.min(...pr), max = Math.max(...pr), dmin = Math.min(...d), dmax = Math.max(...d), mudaPreco = pr.some((x) => x !== pr[0]);
+    return { muda: mudaPreco || dmin !== dmax, tempo: dmin === dmax ? dur(dmin) : `${dur(dmin)} a ${dur(dmax)}`, umPreco: !mudaPreco, preco: pr[0], min,
+      curto: !mudaPreco ? priceShort(pr[0]) : pr.includes(null) ? 'a combinar' : `${priceShort(min)} a ${priceShort(max).replace('R$ ', '')}`, aPartir: mudaPreco && !pr.includes(null) };
+  }
   const profName = (id) => S.info.profissionais.find((p) => p.id === id)?.nome || '';
   const KIND = { salao: 'Salão de beleza', manicure: 'Unhas', barbearia: 'Barbearia', estetica: 'Estética', clinica: 'Clínica', dentista: 'Dentista', pet: 'Pet shop', academia: 'Academia e pilates', spa: 'Spa e massagem', tatuagem: 'Estúdio de tatuagem', terapia: 'Psicologia e terapia' };
   const COLORS = ['copper', 'mint', 'navy', 'green', 'sun'];
@@ -142,12 +152,37 @@
     }
     document.title = `Agendar · ${S.info.negocio.nome}`;
     if (S.mine) return renderMine();
+    if (COM) soCom();
     if (erro) toast(erro.message, 'bad');
     render();
   }
 
+  /** Link de uma pessoa: a página mostra só ela. Se saiu do negócio ou não faz nada, mostra todo mundo. */
+  function soCom() {
+    const I = S.info, fim = COM.split('-').pop(), p = fim.length >= 2 && I.profissionais.find((x) => String(x.id).toLowerCase().startsWith(fim)), dela = p ? I.servicos.filter((s) => s.profissionais.includes(p.id)) : [];
+    if (!dela.length) return toast('Essa pessoa não está mais na lista. Escolha com quem marcar.', 'warn');
+    S.so = p.id; S.info = { ...I, servicos: dela.map((s) => ({ ...s, profissionais: [p.id] })), profissionais: [p] };
+    document.title = `Agendar com ${p.nome} · ${I.negocio.nome}`;
+  }
   // ------------------------------------------------------------------ escolhas
-  function go(step, dir = 1) { S.step = step; S.dir = dir; render(); window.scrollTo(0, 0); }
+  function go(step, dir = 1) { S.step = step; S.dir = dir; if (dir > 0) desce(); render(); window.scrollTo(0, 0); }
+  // 23/12: o Voltar do celular faz o mesmo que a setinha da tela. Antes ele saía do link no meio da marcação, com tudo preenchido.
+  // Cada passo à frente é uma entrada no histórico; `fundo` = quantas estão abertas, `mudas` = voltas que nós mesmos pedimos.
+  let fundo = history.state?.ag || 0, mudas = 0;
+  function desce() { try { history.pushState({ ag: ++fundo }, ''); } catch { fundo = 0; } }
+  /** Terminou, ou voltou por conta própria: tira do histórico os passos que não valem mais. */
+  function sobe(n) { n = Math.min(n, fundo); if (n > 0) { fundo -= n; mudas++; history.go(-n); } }
+  window.addEventListener('popstate', (ev) => {
+    if (mudas) { mudas--; return; }
+    const ag = ev.state?.ag || 0, voltou = ag < fundo;
+    fundo = ag;
+    if (!voltou || !S.info) return; // "Avançar" do navegador: fica onde está
+    const foto = $('.ag-view');
+    if (foto) return foto.remove();
+    if (S.mudar) return closeMove();
+    if (!S.done && !S.esperaDone && !S.mine) return S.step === 'home' ? sobe(fundo) : back(); // recarregou no meio: os passos velhos do histórico saem de uma vez
+  });
+  window.addEventListener('online', () => $('[data-denovo]')?.click()); // a internet voltou: carrega sozinho
   function back() {
     const list = steps(), i = list.indexOf(S.step);
     if (S.step === 'espera') return go('quando', -1);
@@ -160,7 +195,7 @@
   }
   function nextFromService() {
     if (!S.svcs.length || !svc()?.profissionais.length) return;
-    S.svc = S.svcs.join(','); S.prof = null; S.dias = null; S.data = null; S.horarios = null; S.hora = null;
+    S.svc = S.svcs.join(','); S.prof = S.so || null; S.dias = null; S.data = null; S.horarios = null; S.hora = null;
     go(svc().profissionais.length > 1 ? 'prof' : 'quando');
     loadDays();
   }
@@ -170,23 +205,23 @@
     loadDays();
   }
   async function loadDays() {
-    const key = S.svc + '|' + S.prof;
+    const key = S.svc + '|' + S.prof; S.falhou = null;
     try {
       const r = await api({ n: SLUG, servicos: S.svc, ...(S.prof ? { prof: S.prof } : {}) });
       if (key !== S.svc + '|' + S.prof) return;
       S.dias = r.dias;
       const first = r.dias.find((d) => d.livres > 0);
       if (first) return pickDay(first.data);
-    } catch (e) { toast(e.message, 'bad'); }
+    } catch (e) { if (key !== S.svc + '|' + S.prof) return; S.falhou = 'dias'; toast(e.message, 'bad'); }
     if (S.step === 'quando') render(true);
   }
   async function pickDay(d) {
-    S.data = d; S.horarios = null; S.hora = null;
+    S.data = d; S.horarios = null; S.hora = null; S.falhou = null;
     if (S.step === 'quando') render(true);
     try {
       const r = await api({ n: SLUG, servicos: S.svc, data: d, ...(S.prof ? { prof: S.prof } : {}) });
       if (S.data === d) S.horarios = r.horarios;
-    } catch (e) { toast(e.message, 'bad'); }
+    } catch (e) { if (S.data === d) S.falhou = 'horas'; toast(e.message, 'bad'); }
     if (S.step === 'quando' && S.data === d) render(true);
   }
   const submitBtn = (form) => $(`button[form="${form.id}"]`) || $('button[type=submit]', form);
@@ -204,13 +239,14 @@
         nome: S.nome, telefone: S.tel, obs: S.obs, aceita_avisos: !!f.get('avisos'), empresa_url: String(f.get('empresa_url') || ''),
       });
       local.set('nome', S.nome); local.set('tel', S.tel);
-      S.done = { status: r.status, servico: svc().nome, com: r.resumo?.com || (S.prof ? profName(S.prof) : ''), data: S.data, hora: S.hora, nome: S.nome, token: r.token || '', sinal: r.sinal || null, inicio: r.inicio || '', fim: r.fim || '' };
+      S.done = { status: r.status, servico: svc().nome, com: r.resumo?.com || (S.prof ? profName(S.prof) : ''), data: S.data, hora: S.hora, preco: r.resumo?.preco, nome: S.nome, token: r.token || '', sinal: r.sinal || null, inicio: r.inicio || '', fim: r.fim || '' };
       chime(); buzz([18, 60, 18]);
+      sobe(fundo); // já marcou: o Voltar sai da página, e não reabre o formulário
       render(); window.scrollTo(0, 0);
     } catch (e) {
       toast(e.message, 'bad');
       btn.disabled = false; btn.textContent = S.info.negocio.confirma_sozinho ? 'Marcar horário' : 'Pedir horário';
-      if (e.status === 409 && S.data) { go('quando', -1); pickDay(S.data); } // horário ocupado: mostra os livres de novo
+      if (e.status === 409 && S.data) { sobe(1); go('quando', -1); pickDay(S.data); } // horário ocupado: mostra os livres de novo
     }
   }
 
@@ -227,7 +263,7 @@
         nome: S.nome, telefone: S.tel, aceita_avisos: !!f.get('avisos'), empresa_url: String(f.get('empresa_url') || ''),
       });
       local.set('nome', S.nome); local.set('tel', S.tel);
-      S.esperaDone = true; chime(); buzz([18, 60, 18]);
+      S.esperaDone = true; chime(); buzz([18, 60, 18]); sobe(fundo);
       render(); window.scrollTo(0, 0);
     } catch (e) {
       toast(e.message, 'bad');
@@ -244,13 +280,15 @@
   const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   const COVER_ART = '<svg viewBox="0 0 390 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="330" cy="36" r="92" fill="#26915F"/><circle cx="30" cy="196" r="74" fill="#26915F"/><circle cx="292" cy="168" r="30" fill="#F2994A"/><rect x="34" y="58" width="46" height="46" rx="15" fill="#2B3D6B" transform="rotate(-14 57 81)"/><circle cx="118" cy="34" r="12" fill="#FFD66B"/><circle cx="214" cy="128" r="7" fill="#D9EEE2" opacity=".8"/><circle cx="352" cy="128" r="6" fill="#fff" opacity=".7"/><path d="M246 44l4 10 10 4-10 4-4 10-4-10-10-4 10-4z" fill="#FFD66B"/><path d="M150 150l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#fff" opacity=".85"/></svg>';
   const logoOf = (n) => (n.logo ? `<img alt="" src="${esc(n.logo)}">` : esc(initials(n.nome)));
+  /** 23/12: a internet falhou uma vez, e a tela ficava em "Procurando dias…" para sempre. A pessoa achava que não havia vaga e ia embora. */
+  const buscando = (t, o) => (S.falhou === o ? `<div class="ag2-empty"><p>Não consegui carregar. Confira a sua internet.</p><button type="button" class="ag2-go" data-denovo="${o}">Tentar de novo</button></div>` : loading(t));
   const loading = (t) => `<div class="ag2-wait"><span class="ag2-dots"><i></i><i></i><i></i></span>${esc(t)}</div>`;
   const confetti = () => `<div class="ag2-burst" aria-hidden="true">${Array.from({ length: 18 }, (_, i) => `<i class="c-${COLORS[i % COLORS.length]}" style="--x:${(i * 37) % 100}%;--d:${(i % 6) * 0.08}s;--r:${(i * 47) % 360}deg"></i>`).join('')}</div>`;
 
   // ------------------------------------------------------------------ telas
   function viewHome() {
     const n = S.info.negocio, I = S.info;
-    const precos = I.servicos.map((x) => x.preco).filter((p) => p != null);
+    const precos = I.servicos.flatMap((x) => x.profissionais.map((p) => comPessoa([x.id], p).preco)).filter((p) => p != null);
     const min = precos.length ? Math.min(...precos) : null;
     return `<div class="ag2 ag2-home">
       <div class="ag2-cover${n.capa ? ' photo' : ''}">${n.capa ? '' : COVER_ART}</div>
@@ -259,6 +297,7 @@
         ${KIND[n.tipo] ? `<span class="ag2-kind">${esc(KIND[n.tipo])}</span>` : ''}
         <h1>${esc(n.nome)}</h1>
         ${n.endereco ? `<p class="ag2-addr">${esc(n.endereco)}</p>` : ''}
+        ${S.so ? `<p class="ag2-with"><span class="ag2-av c-copper">${esc(initials(profName(S.so)))}</span><span>Agenda de <b>${esc(profName(S.so))}</b><a href="?n=${encodeURIComponent(SLUG)}">Ver a equipe toda</a></span></p>` : ''}
         <div class="ag2-acts">
           ${n.endereco ? `<a class="ag2-act c-copper" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(n.endereco + ' ' + n.nome)}"><span>${PIN}</span>Como chegar</a>` : ''}
           ${n.whatsapp ? `<a class="ag2-act c-green" target="_blank" rel="noopener" href="https://wa.me/${esc(n.whatsapp)}"><span>${CHAT}</span>WhatsApp</a>` : ''}
@@ -292,26 +331,27 @@
   }
 
   function viewServico() {
-    const cur = svc();
+    const cur = svc(), fc = cur && faixa(S.svcs);
     return flow(`<h2>O que você vai fazer?</h2><p class="ag2-lead">Pode escolher mais de um.</p><div class="ag2-svcs">
       ${S.info.servicos.map((x, i) => {
         const on = S.svcs.includes(x.id);
         // Só junta serviços que a mesma pessoa faz
+        const fx = faixa([x.id]);
         const off = !on && cur && (S.svcs.length >= MAX_SVCS || !cur.profissionais.some((p) => x.profissionais.includes(p)));
         return `<button type="button" class="ag2-svc c-${COLORS[i % COLORS.length]}${on ? ' sel' : ''}${off ? ' off' : ''}" data-svc="${esc(x.id)}" aria-pressed="${on}" ${off ? 'disabled' : ''}>
         <span class="ag2-ic">${on ? CHECK : esc(initials(x.nome).slice(0, 1))}</span>
-        <span class="grow"><b>${esc(x.nome)}</b><small>${off ? 'não dá para juntar com o que você escolheu' : esc(dur(x.duracao)) + (x.obs ? ' · ' + esc(x.obs) : '')}</small></span>
-        <span class="ag2-price">${esc(priceShort(x.preco))}</span></button>`;
+        <span class="grow"><b>${esc(x.nome)}</b><small>${off ? 'não dá para juntar com o que você escolheu' : esc(fx.tempo) + (x.obs ? ' · ' + esc(x.obs) : '')}</small></span>
+        <span class="ag2-price">${fx.aPartir ? `<small>a partir de</small>${esc(priceShort(fx.min))}` : esc(fx.curto)}</span></button>`;
       }).join('')}</div>`,
-    cur ? `<button type="button" class="ag2-go" id="svcNext">Continuar · ${esc(dur(cur.duracao))} · ${esc(priceShort(cur.preco))}</button>
+    cur ? `<button type="button" class="ag2-go" id="svcNext">Continuar · ${esc(fc.tempo)} · ${esc(fc.curto)}</button>
       ${S.svcs.length > 1 ? `<p class="ag2-fine">${esc(cur.nome)}, tudo no mesmo horário.</p>` : ''}` : '');
   }
 
   function viewProf() {
-    const s = svc();
+    const s = svc(), fx = faixa(S.svcs), conta = (id) => { const x = comPessoa(S.svcs, id); return fx.muda ? `<small>${esc(priceShort(x.preco))} · ${esc(dur(x.duracao))}</small>` : ''; };
     return flow(`<h2>Com quem?</h2><div class="ag2-pros">
-      <button type="button" class="ag2-pro c-sun${!S.prof ? ' sel' : ''}" data-prof=""><span class="ag2-av">${STAR}</span><b>Tanto faz</b><small>quem tiver horário</small></button>
-      ${s.profissionais.map((id, i) => `<button type="button" class="ag2-pro c-${COLORS[i % 4]}${S.prof === id ? ' sel' : ''}" data-prof="${esc(id)}"><span class="ag2-av">${esc(initials(profName(id)))}</span><b>${esc(profName(id))}</b></button>`).join('')}
+      <button type="button" class="ag2-pro c-sun${!S.prof ? ' sel' : ''}" data-prof=""><span class="ag2-av">${STAR}</span><b>Tanto faz</b><small>quem tiver horário</small>${fx.muda ? `<small>${esc(fx.curto)}</small>` : ''}</button>
+      ${s.profissionais.map((id, i) => `<button type="button" class="ag2-pro c-${COLORS[i % 4]}${S.prof === id ? ' sel' : ''}" data-prof="${esc(id)}"><span class="ag2-av">${esc(initials(profName(id)))}</span><b>${esc(profName(id))}</b>${conta(id)}</button>`).join('')}
     </div>`);
   }
 
@@ -330,14 +370,14 @@
   function viewQuando() {
     const dias = S.dias, hs = S.horarios;
     let body = '<h2>Quando fica bom?</h2>';
-    if (!dias) body += loading('Procurando dias com vaga…');
+    if (!dias) body += buscando('Procurando dias com vaga…', 'dias');
     else if (!dias.some((d) => d.livres)) {
       body += `<div class="ag2-empty"><span class="ag2-av c-sun">${STAR}</span><p>Não há horários livres nos próximos dias. Entre na lista de espera: quando vagar, chamam você no WhatsApp.</p>
         <button type="button" class="ag2-go" data-wait="1">Entrar na lista de espera</button></div>`;
     } else {
       body += daysHtml(dias);
       if (S.data) {
-        if (!hs) body += loading('Carregando horários…');
+        if (!hs) body += buscando('Carregando horários…', 'horas');
         else if (!hs.length) body += '<p class="ag2-note">Esse dia lotou. Escolha outro dia.</p>';
         else body += hoursHtml(hs);
       }
@@ -347,11 +387,11 @@
   }
 
   const ticket = (servico, com, data, hora, preco) => `<div class="ag2-ticket"><span class="ag2-tag">Seu horário</span><b>${esc(servico)}</b>
-    <span class="ag2-when">${esc(dayLong(data))} às ${esc(hora)}</span>${com || preco !== undefined ? `<small>${com ? 'com ' + esc(com) : ''}${com && preco !== undefined ? ' · ' : ''}${preco !== undefined ? esc(brl(preco)) : ''}</small>` : ''}</div>`;
+    <span class="ag2-when">${esc(dayLong(data))} às ${esc(hora)}</span>${com || preco !== undefined ? `<small>${com ? 'com ' + esc(com) : ''}${com && preco !== undefined ? ' · ' : ''}${preco !== undefined ? esc(typeof preco === 'string' ? preco : brl(preco)) : ''}</small>` : ''}</div>`;
 
   function viewDados() {
-    const s = svc(), auto = S.info.negocio.confirma_sozinho, zap = S.info.negocio.tem_whatsapp !== false;
-    return flow(`<h2>Quase lá!</h2>${ticket(s.nome, S.prof ? profName(S.prof) : '', S.data, S.hora, s.preco)}
+    const s = svc(), quem = S.prof ? [S.prof] : (S.horarios || []).find((h) => h.hora === S.hora)?.com || [], fx = faixa(S.svcs, quem), auto = S.info.negocio.confirma_sozinho, zap = S.info.negocio.tem_whatsapp !== false;
+    return flow(`<h2>Quase lá!</h2>${ticket(s.nome, quem.length === 1 ? profName(quem[0]) : '', S.data, S.hora, fx.umPreco ? fx.preco : `${fx.curto}, conforme quem atender`)}
       <form id="agForm" class="ag2-form" novalidate>
         <label>Seu nome<input name="nome" autocomplete="name" maxlength="80" required value="${esc(S.nome)}"></label>
         <label>Seu WhatsApp (com DDD)<input name="tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required placeholder="(11) 91234-5678" value="${esc(S.tel)}"></label>
@@ -361,7 +401,7 @@
         <label class="ag-hp" aria-hidden="true">Não preencha<input name="empresa_url" tabindex="-1" autocomplete="off"></label>
       </form>`,
     `<button type="submit" form="agForm" class="ag2-go">${auto ? 'Marcar horário' : 'Pedir horário'}</button>
-      <p class="ag2-fine">${S.info.negocio.pede_sinal && !(S.info.negocio.sinal_so_com_preco && s.preco == null) ? `${S.info.negocio.pede_sinal === 'novos' ? 'Na primeira vez, o negócio pede' : 'O negócio pede'} um sinal por Pix para garantir o horário. O código aparece em seguida.` : auto ? 'O horário fica marcado na hora.' : zap ? 'O negócio confirma o seu horário. Marque a caixinha para receber a confirmação no WhatsApp.' : 'O negócio confirma o seu horário. Você vê a resposta no link que aparece depois do pedido.'}</p>`);
+      <p class="ag2-fine">${S.info.negocio.pede_sinal && !(S.info.negocio.sinal_so_com_preco && fx.umPreco && fx.preco == null) ? `${S.info.negocio.pede_sinal === 'novos' ? 'Na primeira vez, o negócio pede' : 'O negócio pede'} um sinal por Pix para garantir o horário. O código aparece em seguida.` : auto ? 'O horário fica marcado na hora.' : zap ? 'O negócio confirma o seu horário. Marque a caixinha para receber a confirmação no WhatsApp.' : 'O negócio confirma o seu horário. Você vê a resposta no link que aparece depois do pedido.'}</p>`);
   }
 
   function viewEspera() {
@@ -424,15 +464,16 @@
     const d = b.dataset;
     if (d.pix) return copyPix(b);
     if ('paguei' in d) return saidPaid(b);
+    if (d.denovo) return d.denovo === 'dias' ? (S.mudar ? openMove() : (loadDays(), render(true))) : S.mudar ? pickMoveDay(S.data) : pickDay(S.data);
     if (S.mudar) {
-      if (b.id === 'back') return closeMove();
+      if (b.id === 'back') return fundo ? history.back() : closeMove();
       if (b.id === 'moveGo') return sendMove(b);
       if (d.day) return pickMoveDay(d.day);
       if (d.hora) { S.hora = d.hora; return renderMove(true); }
       return;
     }
     if (b.id === 'start') return go('servico');
-    if (b.id === 'back') return back();
+    if (b.id === 'back') return fundo ? history.back() : back();
     if (b.id === 'share') return navigator.share?.({ title: S.info.negocio.nome, url: location.href }).catch(() => {});
     if (b.id === 'svcNext') return nextFromService();
     if (d.svc) return toggleService(d.svc);
@@ -444,8 +485,8 @@
       const v = document.createElement('div');
       v.className = 'ag-view';
       v.innerHTML = `<img alt="" src="${esc(S.info.negocio.galeria[Number(d.ph)])}"><button type="button" class="icon-btn" aria-label="Fechar">✕</button>`;
-      v.onclick = () => v.remove();
-      document.body.appendChild(v);
+      v.onclick = () => { v.remove(); sobe(1); };
+      document.body.appendChild(v); desce();
     }
   });
 
@@ -519,26 +560,27 @@
 
   // ---- Mudar o próprio horário (22/12). S.mudar = true enquanto a pessoa escolhe; os toques em dia e hora vêm do ouvinte da página.
   async function openMove() {
-    Object.assign(S, { mudar: true, dias: null, data: null, horarios: null, hora: null, dir: 1 });
+    Object.assign(S, { mudar: true, falhou: null, dias: null, data: null, horarios: null, hora: null, dir: 1 });
+    if (!fundo) desce();
     renderMove(); window.scrollTo(0, 0);
     try {
       S.dias = (await api({ n: SLUG, b: TOKEN, mudar: 1 })).dias;
       const first = S.dias.find((d) => d.livres > 0);
       if (first && S.mudar) return pickMoveDay(first.data);
-    } catch (e) { toast(e.message, 'bad'); closeMove(); }
+    } catch (e) { toast(e.message, 'bad'); if (e.status === 409 || e.status === 404) { sobe(fundo); closeMove(); } else S.falhou = 'dias'; } // sem internet: mostra o botão, não fecha a troca
     if (S.mudar) renderMove(true);
   }
-  function closeMove() { Object.assign(S, { mudar: false, dias: null, data: null, horarios: null, hora: null, dir: -1 }); renderMine(); window.scrollTo(0, 0); }
+  function closeMove() { Object.assign(S, { mudar: false, falhou: null, dias: null, data: null, horarios: null, hora: null, dir: -1 }); renderMine(); window.scrollTo(0, 0); }
   async function pickMoveDay(d) {
-    Object.assign(S, { data: d, horarios: null, hora: null }); renderMove(true);
-    try { const r = await api({ n: SLUG, b: TOKEN, mudar: 1, data: d }); if (S.data === d) S.horarios = r.horarios; } catch (e) { toast(e.message, 'bad'); }
+    Object.assign(S, { data: d, horarios: null, hora: null, falhou: null }); renderMove(true);
+    try { const r = await api({ n: SLUG, b: TOKEN, mudar: 1, data: d }); if (S.data === d) S.horarios = r.horarios; } catch (e) { if (S.data === d) S.falhou = 'horas'; toast(e.message, 'bad'); }
     if (S.mudar && S.data === d) renderMove(true);
   }
   function renderMove(quiet = false) {
     const m = S.mine, n = S.info.negocio, dias = S.dias, hs = S.horarios, pede = !(n.confirma_sozinho && m.situacao === 'confirmado');
     const body = `<h2>Para quando?</h2><p class="ag2-lead">Está marcado para ${esc(dayLong(m.data))} às ${esc(m.hora)}${m.com ? ` com ${esc(m.com)}` : ''}.</p>`
-      + (!dias ? loading('Procurando dias com vaga…') : !dias.some((d) => d.livres) ? '<p class="ag2-note">Não há outro horário livre nos próximos dias. O seu continua marcado.</p>'
-        : daysHtml(dias) + (!S.data ? '' : !hs ? loading('Carregando horários…') : hs.length ? hoursHtml(hs) : '<p class="ag2-note">Esse dia lotou. Escolha outro dia.</p>'));
+      + (!dias ? buscando('Procurando dias com vaga…', 'dias') : !dias.some((d) => d.livres) ? '<p class="ag2-note">Não há outro horário livre nos próximos dias. O seu continua marcado.</p>'
+        : daysHtml(dias) + (!S.data ? '' : !hs ? buscando('Carregando horários…', 'horas') : hs.length ? hoursHtml(hs) : '<p class="ag2-note">Esse dia lotou. Escolha outro dia.</p>'));
     show(`<div class="ag2 ag2-flow"><header class="ag2-bar"><button type="button" class="ag2-back" id="back" aria-label="Voltar">${BACK}</button><div class="ag2-prog" aria-hidden="true"><i style="width:${S.hora ? 100 : 50}%"></i></div><span class="ag2-mini">${logoOf(n)}</span></header>
       <div class="ag2-screen">${body}</div>
       ${S.hora ? `<div class="ag2-dock"><button type="button" class="ag2-go" id="moveGo">Mudar para ${esc(dayLong(S.data).split(',')[0])}, ${S.data.slice(8, 10)}/${S.data.slice(5, 7)} às ${esc(S.hora)}</button>
@@ -549,7 +591,7 @@
     btn.disabled = true; btn.textContent = 'Mudando…';
     try {
       S.mine = (await api(null, { acao: 'mudar', n: SLUG, b: TOKEN, data: S.data, hora: S.hora })).agendamento;
-      chime(); buzz([18, 60, 18]); closeMove();
+      chime(); buzz([18, 60, 18]); sobe(fundo); closeMove();
       toast(S.mine.situacao === 'confirmado' ? 'Horário mudado.' : 'Pedido enviado. Falta o negócio confirmar o horário novo.', 'ok');
     } catch (e) {
       toast(e.message, 'bad');
@@ -567,7 +609,7 @@
     show(endPage(`<span class="ag2-ok">${CHECK}</span>
         <h2>${ok ? 'Horário marcado!' : 'Pedido enviado!'}</h2>
         <p class="ag2-lead">${ok ? 'Está tudo certo. Até lá!' : d.sinal ? 'Falta só o sinal para garantir.' : chega ? `Agora é só esperar: a confirmação de ${esc(n.nome)} chega pelo WhatsApp.` : `${esc(n.nome)} ainda vai confirmar.${d.token ? ' Veja a resposta no link do seu horário, aqui embaixo.' : ''}`}</p>
-        ${ticket(d.servico, d.com, d.data, d.hora)}
+        ${ticket(d.servico, d.com, d.data, d.hora, d.preco)}
         ${sinalHtml(d.sinal, n.nome)}
         ${n.whatsapp ? `<a class="ag2-go${d.sinal ? ' ghost' : ''}" target="_blank" rel="noopener" href="https://wa.me/${esc(n.whatsapp)}?text=${encodeURIComponent(msg + (d.token ? '\nMeu horário: ' + mineUrl(d.token) : ''))}">Mandar um oi no WhatsApp</a>
           <p class="ag2-fine">Mandando um oi, a confirmação chega certinho no seu WhatsApp.</p>` : ''}

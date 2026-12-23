@@ -106,6 +106,12 @@
 
   const v1 = uid(), v2 = uid();
   const db = {
+    month_goals: [],
+    cash_closings: [],
+    special_days: [],
+    sales: [],
+    commission_payments: [],
+    booking_log: [],
     packages: [{ id: 'pk1', business_id: biz, client_id: C.joana.id, service_id: S.pemao.id, name: '10× Pé e mão', total: 10, used_before: 3, price_cents: 56000, paid_method: 'pix', sold_at: null, expires_on: null, created_at: iso(Date.now() - 40 * D) }],
     expenses: [{ id: 'g1', business_id: biz, day: spDay(-60), what: 'Aluguel', cents: 180000, monthly: true, until: null }, { id: 'g2', business_id: biz, day: spDay(-40), what: 'Internet', cents: 9990, monthly: true, until: null }, { id: 'g3', business_id: biz, day: spDay(-3), what: 'Esmaltes e acetona', cents: 34550, monthly: false, until: null }],
     businesses: [{
@@ -144,6 +150,8 @@
       { id: uid(), business_id: biz, conversation_id: v2, author: 'assistant', body: 'Essa eu deixo com a Ana, que já foi avisada. Ela te responde por aqui em breve!', created_at: iso(Date.now() - 6 * 60e3), send_error: null },
     ],
   };
+  { const m = db.bookings.find((b) => b.deposit_cents), l = (h, who, name, what, det = {}) => ({ id: 100 - h, booking_id: m.id, business_id: biz, at: iso(Date.now() - h * 36e5), who, user_id: null, name, what, det });
+    if (m) db.booking_log = [l(9, 'secretaria', '', 'marcou', { para: iso(new Date(m.starts_at).getTime() - 2 * D), com: m.staff_id }), l(5, 'equipe', 'Bia', 'mudou', { de: iso(new Date(m.starts_at).getTime() - 2 * D), para: m.starts_at }), l(2, 'equipe', 'Bia', 'servico', { de: 6000, para: m.price_cents, troca: false })]; }
   window.FAKE_DB = db;
   window.ENTRE_FAKE_PHOTO = () => {
     const c = document.createElement('canvas'); c.width = 60; c.height = 40;
@@ -163,8 +171,8 @@
   class Query {
     constructor(table) { this.t = table; this.op = 'select'; this.f = []; this.ord = null; this.lim = null; this.mode = null; this.head = false; this.cols = '*'; }
     select(cols = '*', opts = {}) { if (this.op === 'select') { this.cols = cols; this.head = !!opts.head; } else { this.ret = true; this.cols = cols; } return this; }
+    upsert(p, o = {}) { const c = o.onConflict, l = [].concat(p); if (c) db[this.t] = db[this.t].filter((r) => !l.some((x) => c.split(',').every((k) => x[k] === r[k]))); return this.insert(p); }
     insert(rows) { this.op = 'insert'; this.payload = Array.isArray(rows) ? rows : [rows]; return this; }
-    upsert(rows) { return this.insert(rows); }
     update(p) { this.op = 'update'; this.payload = p; return this; }
     delete() { this.op = 'delete'; return this; }
     eq(c, v) { this.f.push((r) => r[c] === v); return this; }
@@ -176,6 +184,7 @@
     lte(c, v) { this.f.push((r) => r[c] <= v); return this; }
     not(c, op, v) { if (op === 'is' && v === null) this.f.push((r) => r[c] != null); return this; }
     is(c, v) { this.f.push((r) => (r[c] ?? null) === v); return this; }
+    or(x) { const l = x.split(',').map((y) => y.split('.')); this.f.push((r) => l.some(([c, o, ...v]) => (o === 'is' ? (r[c] ?? null) === null : String(r[c]) === v.join('.')))); return this; } // só a.is.null,a.eq.x
     order(c, o = {}) { (this.ord ||= []).push([c, o.ascending !== false]); return this; } // a primeira manda; as outras desempatam
     limit(n) { this.lim = n; return this; }
     range(a, b) { this.ini = a; this.lim = b - a + 1; return this; }
@@ -238,10 +247,17 @@
           if (/^equipe_/.test(name)) { // igual ao banco: convite pelo e-mail
             const l = (db.acessos ||= []);
             if (name === 'equipe_lista') return { data: l.map((x) => ({ ...x })), error: null };
-            if (name === 'equipe_convidar') { const v = l.find((x) => x.email === a.p_email); if (v?.entrou) return { data: null, error: { message: 'Essa pessoa já tem acesso.' } }; if (v) v.nome = a.p_nome; else l.push({ id: 'cv' + l.length, nome: a.p_nome, email: a.p_email, entrou: false }); return { data: null, error: null }; }
+            if (name === 'equipe_eu') { const m = (db.business_members || [])[0] || {}; return { data: [{ nome: m.name || '', staff_id: m.staff_id || null, pct: db.staff.find((p) => p.id === m.staff_id)?.commission_pct ?? null }], error: null }; }
+            if (name === 'equipe_ligar') { const v = l.find((x) => x.id === a.p_id); if (v) v.staff_id = a.p_staff; return { data: null, error: null }; }
+            if (name === 'equipe_convidar') { const v = l.find((x) => x.email === a.p_email); if (v?.entrou) return { data: null, error: { message: 'Essa pessoa já tem acesso.' } }; if (v) Object.assign(v, { nome: a.p_nome, staff_id: a.p_staff }); else l.push({ id: 'cv' + l.length, nome: a.p_nome, email: a.p_email, entrou: false, staff_id: a.p_staff }); return { data: null, error: null }; }
             if (name === 'equipe_tirar') { db.acessos = l.filter((x) => x.id !== a.p_id); return { data: null, error: null }; }
             if (name === 'equipe_colegas') return { data: db.staff.map(({ commission_pct, ...x }) => x), error: null };
             return { data: [], error: null };
+          }
+          if (name === 'pulso') { // igual ao banco: muda quando algo da agenda ou das conversas muda
+            let h = 0; const poe = (t) => { for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; };
+            db.bookings.forEach((b) => poe([b.id, b.status, b.starts_at, b.staff_id, b.paid_cents, b.presence_at].join())); db.conversations.forEach((c) => poe([c.id, c.last_message_at, c.needs_human].join())); poe([db.waitlist.length, (db.sales || []).length].join());
+            return { data: String(h), error: null };
           }
           if (name === 'juntar_clientes') { // igual ao banco: tudo passa para a ficha que fica
             const f = db.clients.find((c) => c.id === a.p_fica), s = db.clients.find((c) => c.id === a.p_some), cf = db.conversations.find((c) => c.client_id === f.id), cs = db.conversations.find((c) => c.client_id === s.id);

@@ -190,30 +190,40 @@
     const hora = (h) => /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
     return (Array.isArray(w[weekday]) ? w[weekday] : []).filter((r) => Array.isArray(r) && hora(r[0]) && hora(r[1]) && r[1] > r[0]).sort((a, b) => a[0].localeCompare(b[0]));
   }
+  /** Dia especial (23/12): a linha daquele dia, ou undefined. S.special = [{ day, ranges: [['10:00','16:00']], staff_ids }] */
+  const specialOf = (date) => (S.special || []).find((x) => String(x.day).slice(0, 10) === date);
+  /** Horário de funcionamento de um dia certo: o especial, se houver; senão, o da semana. */
+  function hoursOn(date) {
+    const s = specialOf(date), ok = (h) => /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
+    const l = s ? (Array.isArray(s.ranges) ? s.ranges : []).filter((r) => Array.isArray(r) && ok(r[0]) && ok(r[1]) && r[1] > r[0]).map(([opens, closes]) => ({ opens, closes })) : S.hours.filter((h) => h.weekday === weekdayOf(date));
+    return [...l].sort((a, b) => a.opens.localeCompare(b.opens));
+  }
   /** Fora do turno, o profissional conta como ocupado: junte ao `busy` de freeSlots. */
   function offHours(staff, date, tz) {
+    const sp = specialOf(date); // dia especial: quem está na lista trabalha o horário inteiro dele; os outros, nada
+    if (sp) return !sp.staff_ids?.length ? [] : staff.filter((p) => !sp.staff_ids.includes(p.id)).map((p) => ({ staff_id: p.id, starts_at: localToUtc(date, '00:00', tz).toISOString(), ends_at: localToUtc(addDays(date, 1), '00:00', tz).toISOString() }));
     const out = [], fim = localToUtc(addDays(date, 1), '00:00', tz).toISOString();
     for (const p of staff) {
       const r = workRanges(p, weekdayOf(date));
       if (!r) continue;
       let t = localToUtc(date, '00:00', tz).toISOString();
-      for (const [a, b] of r) { const ini = localToUtc(date, a, tz).toISOString(), ate = localToUtc(date, b, tz).toISOString(); if (ini > t) out.push({ staff_id: p.id, starts_at: t, ends_at: ini }); if (ate > t) t = ate; }
-      if (t < fim) out.push({ staff_id: p.id, starts_at: t, ends_at: fim });
+      for (const [a, b] of r) { const ini = localToUtc(date, a, tz).toISOString(), ate = localToUtc(date, b, tz).toISOString(); if (ini > t) out.push({ staff_id: p.id, starts_at: t, ends_at: ini, fora: true }); if (ate > t) t = ate; }
+      if (t < fim) out.push({ staff_id: p.id, starts_at: t, ends_at: fim, fora: true });
     }
     return out;
   }
-  function freeSlots({ date, durationMin, hours, slotMinutes, busy, staffIds, now, minNoticeMin = 0, tz }) {
+  function freeSlots({ date, durationMin, durations = null, bufferMin = 0, hours, slotMinutes, busy, staffIds, now, minNoticeMin = 0, tz }) {
     const out = [];
     if (!staffIds.length) return out;
     const earliest = now.getTime() + minNoticeMin * MIN;
-    const ranges = busy.map((b) => ({ staff: b.staff_id ?? null, s: new Date(b.starts_at).getTime(), e: new Date(b.ends_at).getTime() }));
+    const pausa = (Number(bufferMin) || 0) * MIN; // no fim do turno da pessoa, como no fim do dia, ela pode passar da hora
+    const ranges = busy.map((b) => ({ staff: b.staff_id ?? null, s: new Date(b.starts_at).getTime() + (b.fora ? pausa : 0), e: new Date(b.ends_at).getTime() + (Number(b.buffer_min) || 0) * MIN }));
     for (const h of [...hours].sort((a, b) => a.opens.localeCompare(b.opens))) {
       const open = localToUtc(date, h.opens.slice(0, 5), tz).getTime();
       const close = localToUtc(date, h.closes.slice(0, 5), tz).getTime();
-      for (let t = open; t + durationMin * MIN <= close; t += slotMinutes * MIN) {
+      for (let t = open; t < close; t += slotMinutes * MIN) {
         if (t < earliest) continue;
-        const end = t + durationMin * MIN;
-        const free = staffIds.filter((sid) => !ranges.some((r) => (r.staff === sid || r.staff === null) && r.s < end && r.e > t));
+        const free = staffIds.filter((sid) => { const fim = t + (durations?.[sid] ?? durationMin) * MIN, end = fim + pausa; return fim <= close && !ranges.some((r) => (r.staff === sid || r.staff === null) && r.s < end && r.e > t); });
         if (free.length) out.push({ time: localParts(new Date(t), tz).time, startsAt: new Date(t).toISOString(), staffIds: free });
       }
     }
@@ -247,7 +257,7 @@
     session: null, bizList: [], biz: null, services: [], staff: [], links: [], hours: [],
     tab: 'inicio', day: null, conv: null, convFilter: 'todas', clientQuery: '', bk: new Map(), started: false,
   };
-  const ORIGIN = { assistant: 'Secretária (WhatsApp)', link: 'Link de agendamento', owner: 'Você' };
+  const ORIGIN = { assistant: 'Secretária (WhatsApp)', link: 'Link de agendamento', owner: 'Pelo app' };
   const money = (c) => 'R$ ' + ((c || 0) / 100).toLocaleString('pt-BR', { minimumFractionDigits: (c || 0) % 100 ? 2 : 0, maximumFractionDigits: 2 });
   const ymOf = (d) => d.slice(0, 7);
   const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + n, 1)); return t.toISOString().slice(0, 7); };
@@ -258,12 +268,14 @@
   // A página de agendamento fica na mesma pasta deste app.js (funciona na raiz, em /novo/ e no teste).
   const APP_BASE = (document.currentScript && document.currentScript.src) || location.href;
   const bookingUrl = (slug) => new URL('agendar.html?n=' + encodeURIComponent(slug), APP_BASE).href;
+  /** Link que mostra só uma pessoa (24/12). O nome é para ler; o que vale é o começo do código dela, que não muda se o nome mudar. */
+  const staffUrl = (p) => `${bookingUrl(S.biz.booking_slug)}&com=${encodeURIComponent(`${slugify(p.name).slice(0, 20)}-${String(p.id).replace(/-/g, '').slice(0, 6)}`)}`;
   const linkOn = () => !!(S.biz?.booking_link_enabled && S.biz?.booking_slug);
   const svcName = (id) => S.services.find((s) => s.id === id)?.name || '';
   // Horário com mais de um serviço (marcado pelo link, 26/11): o nome junto ("Corte + Barba") vem em service_label.
   const bkSvc = (b) => b.service_label || svcName(b.service_id);
   const staffName = (id) => S.staff.find((p) => p.id === id)?.name || '';
-  const BOOK_SEL = 'id, starts_at, ends_at, status, client_name, client_id, price_cents, paid_cents, paid_method, paid_at, note, created_by, service_id, service_label, extra_service_ids, staff_id, reminded_at, presence_at, deposit_cents, deposit_due_at, deposit_claimed_at, package_id, part1_cents, part1_method, part1_at, clients(name, phone, username)';
+  const BOOK_SEL = 'id, starts_at, ends_at, status, client_name, client_id, price_cents, paid_cents, paid_method, paid_at, note, created_by, service_id, service_label, extra_service_ids, staff_id, buffer_min, reminded_at, presence_at, deposit_cents, deposit_due_at, deposit_claimed_at, package_id, part1_cents, part1_method, part1_at, clients(name, phone, username)';
   // Caixa: forma de pagamento e valor de verdade do atendimento (o recebido, se já recebeu; senão o preço)
   const PAY = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', outro: 'Outro' };
   /** Ainda falta receber: nem pago, nem descontado de um pacote. */
@@ -401,9 +413,12 @@
     toast.t = setTimeout(() => { t.className = 'toast'; if (t.showPopover && t.matches(':popover-open')) t.hidePopover(); }, 4500);
   }
 
+  // Campo obrigatório só com espaços conta como vazio: antes salvava pessoa, serviço e negócio sem nome.
+  document.addEventListener('change', (e) => { const x = e.target; if (x.required && /^(text|textarea|search)$/.test(x.type) && x.value && !x.value.trim()) x.value = ''; }, true);
+
   // Janela de baixo (formulários e detalhes)
   function sheet(title, bodyHtml, { onSubmit, submitText = 'Salvar' } = {}) {
-    const d = $('#sheet');
+    const d = $('#sheet'); d.setAttribute('aria-label', title); // o leitor de tela diz qual janela abriu
     d.innerHTML = `<form class="sheet-form" novalidate>
       <header><h2>${esc(title)}</h2><button type="button" class="icon-btn" data-close aria-label="Fechar">✕</button></header>
       <div class="sheet-body">${bodyHtml}</div>
@@ -754,14 +769,17 @@
 
   async function loadBizData() {
     const id = S.biz.id;
-    const [services, staff, hours] = await Promise.all([
+    const [services, staff, hours, special] = await Promise.all([
       sb.from('services').select('*').eq('business_id', id).order('name'),
       isOwner() ? sb.from('staff').select('*').eq('business_id', id).order('name') : sb.rpc('equipe_colegas', { p_negocio: id }), // a equipe não recebe a comissão dos colegas
       sb.from('opening_hours').select('*').eq('business_id', id),
+      sb.from('special_days').select('day, ranges, staff_ids').eq('business_id', id).gte('day', addDays(today(), -92)).order('day').limit(500),
     ]);
+    if (special.error) console.warn('dias especiais indisponíveis', special.error);
+    S.special = special.data || [];
     S.services = must(services); S.staff = must(staff); S.hours = must(hours);
-    if (!isOwner()) { const { data } = await sb.from('business_members').select('name').eq('business_id', id).eq('user_id', S.session.user.id).maybeSingle(); S.meuNome = data?.name || ''; }
-    S.links = S.staff.length ? must(await sb.from('staff_services').select('staff_id, service_id').in('staff_id', S.staff.map((p) => p.id))) : [];
+    S.eu = isOwner() ? null : ((await sb.rpc('equipe_eu', { p_negocio: id })).data || [])[0] || { nome: '' }; // quem sou eu na equipe: nome, profissional e a minha porcentagem
+    S.links = S.staff.length ? must(await sb.from('staff_services').select('staff_id, service_id, price_cents, duration_min').in('staff_id', S.staff.map((p) => p.id))) : [];
   }
   async function reloadBiz() {
     const [biz] = must(await sb.from('businesses').select('*').eq('id', S.biz.id).limit(1));
@@ -917,7 +935,7 @@
         return dark('', 'A secretária está parada', 'Fale com a equipe Entre pelo entre.atendimento@outlook.com.', '', '');
     }
   }
-  function planSheet() {
+  function planSheet(quer = '') { // quer = plano que já vem marcado ("Ver o plano Max")
     // Antes de conectar não faz sentido pagar: a secretária ainda não responde.
     if (billState().stage === 'trial_wait') return sheet('Primeiro, os seus 7 dias grátis', '<p>Eles começam quando o WhatsApp do negócio for conectado. Você escolhe o plano depois de ver a secretária trabalhando.</p>',
       { submitText: S.biz.wa_ask ? 'Ver o pedido de conexão' : 'Pedir para conectar', onSubmit: () => { go('ajustes', { open: 'whatsapp' }); } });
@@ -925,7 +943,7 @@
     const cur = PLAN_INFO[b.plan] ? b.plan : 'pro';
     const s = billState(b);
     const email = b.mp_payer_email || S.session?.user?.email || '';
-    const cards = Object.entries(PLAN_INFO).map(([k, p]) => `<label class="plan-opt"><input type="radio" name="plano" value="${k}" ${k === cur ? 'checked' : ''}>
+    const cards = Object.entries(PLAN_INFO).map(([k, p]) => `<label class="plan-opt"><input type="radio" name="plano" value="${k}" ${k === (quer || cur) ? 'checked' : ''}>
       <span class="po-in"><span class="po-top"><b>${esc(p.name)}</b>${k === 'pro' ? '<em>recomendado</em>' : ''}</span>
       <span class="po-price">${esc(money(p.cents))} <small>/mês</small></span><small>${esc(p.sub)}</small></span></label>`).join('');
     const form = sheet(hasCard ? 'Trocar de plano' : 'Escolha seu plano', `<p class="muted">Start e Pro mudam só o número de conversas. O Max também tem o resumo do dia, os avisos no celular e a ajuda do Eduardo.</p>
@@ -2161,6 +2179,13 @@
     draw(1);
   }
 
+  // O negócio nasce com o relógio do lugar dele: o do aparelho de quem cadastra, se for do Brasil; senão, o do DDD. Antes era sempre o de São Paulo.
+  const DDD_FUSO = { 92: 'Manaus', 97: 'Manaus', 95: 'Boa_Vista', 69: 'Porto_Velho', 65: 'Cuiaba', 66: 'Cuiaba', 67: 'Campo_Grande', 68: 'Rio_Branco' };
+  const FUSO_BR = /^America\/(Sao_Paulo|Bahia|Fortaleza|Recife|Maceio|Belem|Santarem|Araguaina|Noronha|Cuiaba|Campo_Grande|Manaus|Porto_Velho|Boa_Vista|Rio_Branco|Eirunepe)$/;
+  function fusoDe(wa) {
+    const z = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    return FUSO_BR.test(z) ? z : 'America/' + (DDD_FUSO[(/^55(\d\d)/.exec(wa) || [])[1]] || 'Sao_Paulo');
+  }
   async function finishOnboarding(W, { enter = true } = {}) {
     // O id do negócio é um só por tentativa: se algo falhar no meio, o negócio parcial é apagado e dá para tentar de novo.
     const id = (W.bizId ||= crypto.randomUUID());
@@ -2168,7 +2193,7 @@
     const pixCity = pixKey && W.pixCity.trim().length >= 2 ? W.pixCity.trim().slice(0, 15) : null;
     must(await sb.from('businesses').insert({
       id, owner_id: S.session.user.id, name: W.name.slice(0, 80), kind: W.kind,
-      health_business: !!KINDS[W.kind].health, owner_whatsapp: phoneDigits(W.wa),
+      health_business: !!KINDS[W.kind].health, owner_whatsapp: phoneDigits(W.wa), timezone: fusoDe(phoneDigits(W.wa)),
       theme: STYLES[W.theme] ? W.theme : 'entre', owner_name: W.owner.slice(0, 60),
       tone: composeTone(W), address: oneLine(W.address, 200), policy: composePolicy(W), extra_info: composeExtra(W),
       auto_confirm: !!W.auto, min_notice_minutes: W.notice, pix_key: pixKey, pix_city: pixCity,
@@ -2233,6 +2258,7 @@
   async function go(tab, opts = {}) {
     const seq = ++goSeq;
     opts.alive = () => seq === goSeq;
+    S.fullAt = Date.now(); S.fullDay = S.biz ? today() : '';
     S.tab = tab;
     if (tab !== 'conversas') S.conv = null;
     // Saiu de Ajustes sem salvar o estilo? Volta para o estilo salvo.
@@ -2245,6 +2271,7 @@
     if (!opts.quiet) { view.innerHTML = '<div class="loading">Carregando…</div>'; window.scrollTo(0, 0); }
     const run = (rendering = VIEWS[tab](opts));
     try { await run; if (!opts.quiet && opts.alive()) playIn(view); } catch (err) {
+      S.fullAt = 0; // não carregou: tenta de novo na próxima volta
       fatal(err);
       const salva = semRede(err) && savedAgenda();
       if (rendering === run && !opts.quiet) view.innerHTML = `<div class="empty">Não consegui carregar. <button class="btn small" id="retry">Tentar de novo</button>${salva ? ' <button class="btn small ghost" id="verSalva">Ver a agenda salva</button>' : ''}</div>`;
@@ -2302,8 +2329,10 @@
 
   async function refreshBadges() {
     if (!S.biz) return;
+    let pend = sb.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', S.biz.id).eq('status', 'pending').gte('starts_at', new Date().toISOString());
+    if (S.eu?.staff_id) pend = pend.or(`staff_id.is.null,staff_id.eq.${S.eu.staff_id}`); // quem atende vê no Início só os pedidos dela: a bolinha conta os mesmos
     const [p, c] = await Promise.all([
-      sb.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', S.biz.id).eq('status', 'pending').gte('starts_at', new Date().toISOString()),
+      pend,
       sb.from('conversations').select('id', { count: 'exact', head: true }).eq('business_id', S.biz.id).eq('needs_human', true),
     ]);
     const set = (id, n) => { const el = $('#' + id); el.hidden = !n; el.textContent = n > 9 ? '9+' : String(n || ''); };
@@ -2312,21 +2341,27 @@
     S.needN = c.count || 0;
   }
 
+  // ---------- Mais leve (24/12): antes, o Início carregava tudo de novo a cada 30 s, mesmo sem nada novo.
+  // Agora pergunta só "mudou alguma coisa?" (função pulso). Carrega tudo se mudou, se virou o dia ou a cada 5 minutos, por segurança.
+  const FULL_MS = 5 * MIN;
+  async function autoRefresh() {
+    const biz = S.biz.id, tab = S.tab, { data: v } = await sb.rpc('pulso', { p_negocio: biz }).then((r) => r, () => ({})); // sem a função ou sem internet: segue como antes
+    if (S.biz?.id !== biz || S.tab !== tab) return; // trocou de tela enquanto perguntava
+    const p = S.pulse, igual = !!v && p?.biz === biz && p.v === v;
+    if (igual && !S.conv && S.fullAt > Date.now() - FULL_MS && S.fullDay === today()) return; // conversa aberta carrega sempre: "não entregue" chega depois
+    const desenha = ['inicio', 'agenda', 'conversas'].includes(tab);
+    if (desenha && !livre()) return; // abriu uma janela enquanto perguntava: a mudança fica para a próxima volta, sem ser dada como vista
+    if (!igual) S.insOld = true;
+    S.pulse = { biz, v };
+    if (desenha) return go(tab, { quiet: true, keepScroll: true });
+    S.fullAt = Date.now(); S.fullDay = today(); return refreshBadges();
+  }
+  /** Dá para redesenhar agora? Não com uma janela aberta, nem com alguém escrevendo. */
+  const livre = () => !document.hidden && !$('#sheet').open && !$('#main').hidden && !$('#composer textarea')?.value && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
+
   // Atualiza sozinho a cada 30 s (se a pessoa não estiver digitando nem com uma janela aberta)
-  setInterval(() => {
-    if (!S.biz || document.hidden || $('#sheet').open || $('#main').hidden) return;
-    const a = document.activeElement;
-    if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
-    if ($('#composer textarea')?.value) return;
-    if (['inicio', 'agenda', 'conversas'].includes(S.tab)) go(S.tab, { quiet: true, keepScroll: true });
-    else refreshBadges();
-  }, POLL_MS);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden || !S.biz || $('#sheet').open || !['inicio', 'agenda', 'conversas'].includes(S.tab)) return;
-    // Não redesenha no meio de uma resposta sendo escrita (o cursor sumia do campo).
-    if ($('#composer textarea')?.value || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
-    go(S.tab, { quiet: true, keepScroll: true });
-  });
+  setInterval(() => { if (S.biz && livre()) autoRefresh().catch(() => { /* tenta na próxima */ }); }, POLL_MS);
+  document.addEventListener('visibilitychange', () => { if (S.biz && ['inicio', 'agenda', 'conversas'].includes(S.tab) && livre()) autoRefresh().catch(() => { /* tenta na próxima */ }); });
 
   // ------------------------------------------------------------------ agendamentos (comum)
   function bookingName(b) {
@@ -2341,10 +2376,14 @@
     const i = act.findIndex((p) => p.id === id);
     return i < 0 ? '' : STAFF_COLORS[i % STAFF_COLORS.length];
   }
+  /** De quem é a agenda na tela: '' = de todos. Quem é da equipe e atende começa na própria. */
+  const agStaff = () => { const x = S.agStaff ?? (S.eu?.staff_id || ''); return S.staff.some((p) => p.id === x && p.active) ? x : ''; };
+  /** Só os horários da pessoa, mais os que valem para todos (folga do negócio, horário sem profissional). */
+  const soDe = (l, sid) => (sid ? l.filter((b) => !b.staff_id || b.staff_id === sid) : l);
   function staffLegend() {
-    const act = S.staff.filter((p) => p.active);
+    const act = S.staff.filter((p) => p.active), so = agStaff();
     if (act.length < 2) return '';
-    return `<div class="pc-legend">${act.map((p) => `<span style="--pc:${staffColor(p.id)}"><i></i>${esc(firstName(p.name) || p.name)}</span>`).join('')}</div>`;
+    return `<div class="pc-legend" role="group" aria-label="De quem é a agenda"><button type="button" data-ag-staff="" aria-pressed="${!so}">Todos</button>${act.map((p) => `<button type="button" data-ag-staff="${p.id}" aria-pressed="${so === p.id}" style="--pc:${staffColor(p.id)}"><i></i>${p.id === S.eu?.staff_id ? 'Eu' : esc(firstName(p.name) || p.name)}</button>`).join('')}</div>`;
   }
   /** A pessoa disse que vem (respondeu ao lembrete ou tocou no link), e o horário ainda não passou. */
   const comes = (b) => !!b.presence_at && b.status === 'confirmed' && new Date(b.ends_at) > new Date();
@@ -2375,7 +2414,7 @@
   /** Horário fixo: os próximos da mesma pessoa, com o mesmo serviço, profissional, dia da semana e hora. Vale também para os marcados um a um. */
   async function fixedNext(b) {
     if (b.status === 'block' || (!b.client_id && !b.client_name)) return [];
-    const p = partsOf(b.starts_at), q = sb.from('bookings').select('id, starts_at, ends_at, status, staff_id').eq('business_id', S.biz.id).in('status', ['pending', 'confirmed']).gt('starts_at', b.starts_at).order('starts_at').limit(200);
+    const p = partsOf(b.starts_at), q = sb.from('bookings').select('id, starts_at, ends_at, status, staff_id, buffer_min').eq('business_id', S.biz.id).in('status', ['pending', 'confirmed']).gt('starts_at', b.starts_at).order('starts_at').limit(200);
     const same = (x, k, v) => (v == null ? x.is(k, null) : x.eq(k, v));
     let r = same(same(same(q, 'service_id', b.service_id), 'staff_id', b.staff_id), 'client_id', b.client_id);
     if (!b.client_id) r = r.eq('client_name', b.client_name);
@@ -2388,14 +2427,18 @@
       <div class="stack"><button type="button" class="btn danger block" data-cf="um">Cancelar só ${esc(dayLabel(p.date))} e avisar</button>
       <button type="button" class="btn danger block" data-cf="todos">Cancelar este e ${osProx(l.length)}, e avisar</button>
       <button type="button" class="btn ghost block" data-cf="">Voltar</button></div>`);
+    let n = 0; // fora do clique: se o aviso falhar, a segunda tentativa ainda conta para a pessoa quantos horários caíram (23/12)
     $$('[data-cf]', form).forEach((x) => { x.onclick = () => busy(x, async () => {
       if (!x.dataset.cf) return openBooking(b.id);
-      let n = 0;
-      if (x.dataset.cf === 'todos') n = must(await sb.from('bookings').update({ status: 'cancelled' }).in('id', l.map((y) => y.id)).in('status', ['pending', 'confirmed']).select('id')).length;
+      if (x.dataset.cf === 'todos') n += must(await sb.from('bookings').update({ status: 'cancelled' }).in('id', l.map((y) => y.id)).in('status', ['pending', 'confirmed']).select('id')).length;
       depois(await decide(b.id, 'cancelled', n));
     }); });
   }
 
+  /** Quem vai atender recebe no celular, se ligou (24/12). evento: novo | mudou | cancelou; de = com quem estava antes. Falhou, segue a vida. */
+  function tellTeam(id, evento, de = null) {
+    if (S.biz.plan === 'max') sb.functions.invoke('enviar', { body: { equipe: evento, horario_id: id, de } }).catch(() => { /* só um aviso */ });
+  }
   async function decide(id, status, proximos = 0) {
     const { data, error } = await sb.functions.invoke('enviar', { body: { agendamento_id: id, status, ...(proximos ? { proximos } : {}) } });
     if (error) {
@@ -2436,16 +2479,24 @@
 
   /** Mudar dia, hora ou profissional de um horário que ainda não passou. Antes só dava para cancelar e marcar de novo. */
   /** Leva os próximos de um horário fixo para o mesmo dia da semana e hora novos. Os que não couberem ficam como estavam. */
-  async function moveNext(l, dias, time, staffId) {
-    const made = [], skipped = [];
+  async function moveNext(l, dias, time, staffId, encaixe) {
+    const made = [], skipped = [], falhou = []; // falhou = internet ou banco: não é "ocupado"
     for (const x of dias > 0 ? [...l].reverse() : l) { // indo para a frente, começa pelo último: um não entra no lugar do outro
       const antes = partsOf(x.starts_at).date, d = addDays(antes, dias), s = localToUtc(d, time, tz()), e = new Date(s.getTime() + (new Date(x.ends_at) - new Date(x.starts_at)));
-      const clash = (await busyOn(d, x.id)).some((y) => y.id && (y.staff_id === staffId || y.staff_id == null) && new Date(y.starts_at) < e && new Date(y.ends_at) > s);
-      const open = S.hours.some((h) => h.weekday === weekdayOf(d) && h.opens.slice(0, 5) <= time && localParts(e, tz()).time <= h.closes.slice(0, 5));
-      const r = clash || !open ? null : await sb.from('bookings').update({ starts_at: s.toISOString(), ends_at: e.toISOString(), staff_id: staffId, reminded_at: null, reminder_message_id: null, presence_at: null }).eq('id', x.id).eq('starts_at', x.starts_at).in('status', ['pending', 'confirmed']).select('id');
-      if (r?.data?.length) made.push(d); else skipped.push(antes);
+      let r = null, caiu = false;
+      try { if (await fits(d, time, (e - s) / MIN, x.buffer_min, staffId, encaixe, x.id)) r = await sb.from('bookings').update({ starts_at: s.toISOString(), ends_at: e.toISOString(), staff_id: staffId, reminded_at: null, reminder_message_id: null, presence_at: null }).eq('id', x.id).eq('starts_at', x.starts_at).in('status', ['pending', 'confirmed']).select('id'); caiu = !!r?.error && r.error.code !== '23P01'; } catch { caiu = true; }
+      if (r?.data?.length) made.push(d); else (caiu ? falhou : skipped).push(antes);
     }
-    return { made, skipped: skipped.sort() };
+    return { made, skipped: skipped.sort(), falhou: falhou.sort() };
+  }
+  /** Quais datas do horário fixo não mudaram, para a pessoa ler com calma. `depois` roda quando a janela fecha. */
+  function stayed(n, l, hora, depois) {
+    const form = sheet('Nem todos mudaram', `<p>${n === 1 ? 'Mudei só este horário' : `Mudei ${n} horários`}. ${l.length === 1 ? 'Este ficou' : 'Estes ficaram'} como antes:</p>
+      <div class="com-list">${l.map(([d, motivo]) => `<div class="com-row"><span><b>${esc(dayLabel(d))} às ${esc(hora)}</b><small>${esc(motivo)}</small></span></div>`).join('')}</div>
+      <p class="hint">Para mudar, toque no horário na Agenda.</p><button type="button" class="btn primary block" id="stOk">Entendi</button>`);
+    $('#stOk', form).onclick = closeSheet;
+    const d = $('#sheet'), fechou = () => { if (d.open) return; d.removeEventListener('close', fechou); depois(); };
+    d.addEventListener('close', fechou);
   }
   function moveBooking(b, prox = []) {
     const p = partsOf(b.starts_at), dur = (new Date(b.ends_at) - new Date(b.starts_at)) / MIN;
@@ -2473,14 +2524,16 @@
       const ok = must(await sb.from('bookings').update(novo).eq('id', b.id).eq('starts_at', b.starts_at).in('status', ['pending', 'confirmed']).select('id'));
       if (!ok.length) throw new Error('Esse horário acabou de ser alterado. Feche e abra de novo.');
       store.set('lembrados', JSON.stringify([...sentGet('lembrados')].filter((x) => x !== b.id)));
-      const mais = f.get('todos') ? await moveNext(prox, daysBetween(p.date, day), time, staffId) : { made: [], skipped: [] };
+      if (b.status === 'confirmed') tellTeam(b.id, 'mudou', b.staff_id);
+      const mais = f.get('todos') ? await moveNext(prox, daysBetween(p.date, day), time, staffId, f.get('slot') === 'outro') : { made: [], skipped: [], falhou: [] };
       S.ins = null; S.day = day;
       closeSheet();
-      if (mais.skipped.length) toast(`Mudei ${mais.made.length + 1}. Ficaram como estavam (ocupado ou fechado): ${mais.skipped.map(dayLabel).join(', ')}`, 'warn');
-      else toast(mais.made.length ? `Mudei os ${mais.made.length + 1} horários ✅` : b.status === 'pending' ? 'Horário mudado. Falta confirmar.' : 'Horário mudado ✅', 'ok');
+      const parados = [...mais.skipped.map((d) => [d, 'ocupado ou fechado']), ...mais.falhou.map((d) => [d, 'não consegui salvar'])].sort((x, y) => x[0].localeCompare(y[0]));
+      if (!parados.length) toast(mais.made.length ? `Mudei os ${mais.made.length + 1} horários ✅` : b.status === 'pending' ? 'Horário mudado. Falta confirmar.' : 'Horário mudado ✅', 'ok');
       go(S.tab, { quiet: true, keepScroll: true });
       const vaga = () => offerWaitlist(b); // o horário antigo ficou livre
-      if (f.get('avisar')) tellClient({ ...b, ...novo }, 'mudou', vaga, mais.made.length).catch(fatal); else vaga();
+      const segue = () => { if (f.get('avisar')) tellClient({ ...b, ...novo }, 'mudou', vaga, mais.made.length).catch(fatal); else vaga(); };
+      if (parados.length) stayed(mais.made.length + 1, parados, p.time, segue); else segue(); // antes era um aviso de passagem, e o da lista de espera cobria ele na hora
       return false;
     } });
     let seq = 0;
@@ -2490,7 +2543,7 @@
       form.slot.innerHTML = '<option value="">Carregando…</option>';
       const rows = await busyOn(day, b.id);
       if (n !== seq) return;
-      const slots = freeSlots({ date: day, tz: tz(), durationMin: dur, slotMinutes: S.biz.slot_minutes, hours: S.hours.filter((h) => h.weekday === weekdayOf(day)), busy: rows, staffIds: [form.staff.value].filter(Boolean), now: new Date() });
+      const slots = freeSlots({ date: day, tz: tz(), durationMin: dur, bufferMin: b.buffer_min, slotMinutes: S.biz.slot_minutes, hours: hoursOn(day), busy: rows, staffIds: [form.staff.value].filter(Boolean), now: new Date() });
       form.slot.innerHTML = slots.map((s) => `<option value="${s.time}">${s.time}</option>`).join('') + '<option value="outro">Outro horário (encaixe)…</option>';
       const quer = form._preTime || p.time; form._preTime = null;
       if (slots.some((s) => s.time === quer)) form.slot.value = quer;
@@ -2498,12 +2551,54 @@
       hint.textContent = slots.length ? `${slots.length} horário${slots.length > 1 ? 's' : ''} livre${slots.length > 1 ? 's' : ''}.` : 'Sem horário livre neste dia. Use "encaixe" se quiser marcar assim mesmo.';
       $('.other-time', form).hidden = form.slot.value !== 'outro';
     };
-    const vagas = bindVagas(form, () => ({ ids: [form.staff.value].filter(Boolean), dur, menos: [b.id] }), (d, h) => { form.date.value = d; form._preTime = h; fill().catch(fatal); });
+    const vagas = bindVagas(form, () => ({ ids: [form.staff.value].filter(Boolean), dur, buf: b.buffer_min, menos: [b.id] }), (d, h) => { form.date.value = d; form._preTime = h; fill().catch(fatal); });
     form.staff.onchange = form.date.onchange = () => fill().catch(fatal);
     form.slot.onchange = () => { $('.other-time', form).hidden = form.slot.value !== 'outro'; };
     fill().catch(fatal);
   }
 
+  // ---------- Minha comissão (23/12): quem é da equipe vê só a própria. A porcentagem dos colegas não chega ao aparelho dela.
+  const pctTxt = (p) => `${String(Number(p)).replace('.', ',')}%`;
+  /** Mesma conta do relatório do dono: soma o que os atendimentos valeram e aplica a porcentagem. */
+  const myShare = (l) => Math.round((l.reduce((s, b) => s + charged(b), 0) * Number(S.eu?.pct || 0)) / 100);
+  async function openMine(ym) {
+    const pays = ((await loadPayouts(ym)) || []).filter((p) => p.staff_id === S.eu.staff_id); // o banco só entrega os dela
+    const l = must(await allRows(() => sb.from('bookings').select(BOOK_SEL).eq('business_id', S.biz.id).eq('staff_id', S.eu.staff_id).in('status', ['done', 'confirmed']).gte('starts_at', dayStartIso(ym + '-01')).lt('starts_at', dayStartIso(ymAdd(ym, 1) + '-01')).order('starts_at').order('id'))).filter((b) => attended(b));
+    const gorj = (await soldItems(dayStartIso(ym + '-01'), dayStartIso(ymAdd(ym, 1) + '-01'))).filter((x) => x.kind === 'gorjeta').reduce((s, x) => s + x.cents, 0); // o banco só entrega as dela
+    let dia = '';
+    const form = sheet('Minha comissão', `<div class="rep-nav"><button type="button" class="icon-btn" data-mm="${ymAdd(ym, -1)}" aria-label="Mês anterior">‹</button><b>${esc(monthName(ym))}</b>
+        <button type="button" class="icon-btn" data-mm="${ymAdd(ym, 1)}" aria-label="Próximo mês" ${ym >= ymOf(today()) ? 'disabled style="visibility:hidden"' : ''}>›</button></div>
+      <div class="rep-tiles"><div class="big"><small>Comissão</small><b>${esc(money(myShare(l)))}</b><small>${esc(pctTxt(S.eu.pct))} de ${esc(money(l.reduce((s, b) => s + charged(b), 0)))}${gorj ? ` · mais ${esc(money(gorj))} de gorjeta` : ''}</small></div>
+        <div><b>${esc(money(sumCents(pays)))}</b><small>já recebeu</small></div><div><b>${l.length}</b><small>atendimento${l.length === 1 ? '' : 's'}</small></div></div>
+      ${pays.length ? `<h4>O que você recebeu</h4>${pays.map((p) => `<div class="com-row"><span><b>${esc(dayLabel(p.paid_on))}</b><small>${esc(PAY[p.method] || '')}</small></span><b>${esc(money(p.cents))}</b></div>`).join('')}` : ''}
+      ${[...l].reverse().map((b) => { const p = partsOf(b.starts_at), h = p.date !== dia ? `<h4>${esc(dayLabel(p.date))}</h4>` : ''; dia = p.date;
+        return `${h}<div class="com-row"><span><b>${esc(bookingName(b))}</b><small>${p.time} · ${esc(bkSvc(b))}</small></span><b>${esc(money(charged(b)))}</b></div>`; }).join('') || '<p class="muted">Nenhum atendimento neste mês.</p>'}
+      <p class="hint">Conta os atendimentos feitos. Horário que ainda vai acontecer não entra.</p>`);
+    $$('[data-mm]', form).forEach((b) => { b.onclick = () => { b.disabled = true; openMine(b.dataset.mm).catch(fatal); }; });
+  }
+
+  // ---------- Quem mexeu (23/12): o banco anota sozinho cada mudança (quem-mexeu.sql).
+  const logWho = (x) => (x.user_id && x.user_id === S.session?.user?.id ? 'Você' : { dono: x.name || 'Quem criou a conta', equipe: x.name || 'Alguém da equipe', link: 'A pessoa, pelo link,', secretaria: 'A secretária', prazo: 'Prazo do sinal:' }[x.who] || 'O Entre');
+  function logText(x) {
+    const d = x.det || {}, com = staffName(d.com), dia = (iso) => { const p = partsOf(iso); return `${dayLabel(p.date)} às ${p.time}`; }; // data inteira: "amanhã" envelhece
+    return { marcou: () => `marcou para ${dia(d.para)}${com ? ` com ${com}` : ''}`,
+      mudou: () => [d.de && d.para && new Date(d.de).getTime() !== new Date(d.para).getTime() ? `mudou de ${dia(d.de)} para ${dia(d.para)}` : '', com ? `passou para ${com}` : ''].filter(Boolean).join(' e ') || 'mudou o horário',
+      confirmou: () => 'confirmou', cancelou: () => (x.who === 'prazo' ? 'não foi pago a tempo, e o horário ficou livre' : 'cancelou'), atendido: () => 'marcou como atendido', faltou: () => 'marcou falta', reabriu: () => 'reabriu o horário',
+      servico: () => (d.troca ? 'trocou o serviço' : `mudou o valor de ${brl(d.de)} para ${brl(d.para)}`), recebeu: () => `registrou ${money(d.cents)}${PAY[d.como] ? ` (${PAY[d.como]})` : ''}`, desfez: () => `desfez um pagamento de ${money(d.cents)}`, vem: () => 'disse que vem' }[x.what]?.() || 'mudou o horário';
+  }
+  const LOG_SEL = 'id, booking_id, at, who, user_id, name, what, det';
+  async function drawLog(box, b) {
+    const { data, error } = await sb.from('booking_log').select(LOG_SEL).eq('booking_id', b.id).order('id').limit(100);
+    if (error) { console.warn('histórico', error); box.innerHTML = '<p class="muted small">Não consegui carregar agora.</p>'; return; }
+    box.innerHTML = data.map((x) => `<p class="log-line"><b>${esc(logWho(x))}</b> ${esc(logText(x))}<small>${esc(whenLabel(x.at))}</small></p>`).join('') || '<p class="muted small">Este horário é de antes de 23/12/2026. O registro começou depois.</p>';
+  }
+  /** O que a equipe mudou, para o dono. */
+  async function openTeamLog() {
+    const l = must(await sb.from('booking_log').select(`${LOG_SEL}, bookings(client_name, clients(name, phone, username))`).eq('business_id', S.biz.id).eq('who', 'equipe').order('id', { ascending: false }).limit(80));
+    let dia = '';
+    sheet('O que a equipe mudou', l.map((x) => { const p = partsOf(x.at), h = p.date !== dia ? `<h4>${esc(p.date === today() ? 'Hoje' : dayLabel(p.date))}</h4>` : ''; dia = p.date;
+      return `${h}<p class="log-line"><b>${esc(logWho(x))}</b> ${esc(logText(x))}<small>${esc([x.bookings ? bookingName(x.bookings) : '', `às ${p.time}`].filter(Boolean).join(' · '))}</small></p>`; }).join('') || '<p class="muted">Ninguém da equipe mexeu na agenda ainda.</p>');
+  }
   function openBooking(id) {
     const b = S.bk.get(id);
     if (!b) return;
@@ -2516,7 +2611,7 @@
       phone && ['WhatsApp', `<a href="${waLink(phone)}" target="_blank" rel="noopener">${esc(phoneText(phone))}</a>`],
       b.service_id && ['Serviço', esc(bkSvc(b))],
       ['Profissional', esc(staffName(b.staff_id) || (b.status === 'block' ? 'Todos' : '—'))],
-      ['Quando', `${esc(WD[weekdayOf(p.date)])}, ${p.date.slice(8, 10)}/${p.date.slice(5, 7)} · ${b.status === 'block' && blockHours(b) ? esc(blockHours(b).join(' ').toLowerCase()) : `${p.time}–${e.time}`}`],
+      ['Quando', `${esc(WD[weekdayOf(p.date)])}, ${p.date.slice(8, 10)}/${p.date.slice(5, 7)} · ${b.status === 'block' && blockHours(b) ? esc(blockHours(b).join(' ').toLowerCase()) : `${p.time}–${e.time}`}${b.buffer_min ? ` <span class="muted small">+ ${b.buffer_min} min de intervalo</span>` : ''}`],
       b.status !== 'block' && ['Valor', esc(brl(b.price_cents))],
       b.status !== 'block' && b.status !== 'cancelled' && ['Pagamento', b.package_id ? '<span class="paid">descontado do pacote</span>' : b.paid_at
         ? `<span class="paid">${esc(money(b.paid_cents))} · ${esc(payHow(b))}</span>${b.part1_at ? `<br><small class="muted">${esc(money(b.part1_cents))} em ${esc(dayLabel(partsOf(b.part1_at).date))} e ${esc(money(b.paid_cents - b.part1_cents))} em ${esc(dayLabel(partsOf(b.paid_at).date))}</small>` : ''}`
@@ -2524,7 +2619,7 @@
       b.deposit_cents && b.status !== 'cancelled' && !(b.paid_at && b.paid_cents > b.deposit_cents) && ['Sinal', b.paid_at ? `${esc(money(b.deposit_cents))} · recebido` : `${esc(money(b.deposit_cents))} pedido · <span class="muted">${b.status === 'pending' ? esc(depositState(b)) : 'ainda não registrado'}</span>`],
       ['Situação', `<span class="chip ${cls}">${lab}</span>${b.presence_at && b.status !== 'block' ? ' <span class="chip ok">disse que vem</span>' : ''}`],
       b.note && ['Observação', esc(b.note)],
-      ['Criado por', ORIGIN[b.created_by] || 'Você'],
+      ['Marcado', ORIGIN[b.created_by] || 'Pelo app'],
     ].filter(Boolean);
     const risk = noShowRisk(b);
     if (risk) rows.splice(rows.length - 1, 0, ['Risco de falta', `<span class="risk r-${risk.level === 'alto' ? 'alto' : 'medio'}">${risk.level}</span> <small class="muted">${esc(risk.why.join('; '))}</small>`]);
@@ -2542,13 +2637,16 @@
       if (!b.package_id && (!past || b.paid_at)) acts.push(['pay', past && soSinal(b) ? 'Receber o resto' : b.paid_at ? 'Ver pagamento' : 'Registrar sinal recebido', '']);
       acts.push(['cancelled', b.client_id && !past ? 'Cancelar e avisar' : 'Cancelar', 'danger']);
     }
+    if (b.paid_at && b.paid_cents > 0 && phone && b.status !== 'cancelled') acts.push(['receipt', 'Mandar recibo pelo WhatsApp', '']);
     if (b.package_id && b.status !== 'cancelled') acts.push(['unpack', 'Tirar do pacote', '']);
     if (b.status === 'done' && !b.package_id) acts.push(['pay', soSinal(b) ? 'Receber o resto' : b.paid_at ? 'Ver pagamento' : 'Receber pagamento', unpaid(b) ? 'primary' : '']);
     if ((b.status === 'done' || b.status === 'noshow')) acts.push(['confirmed-back', 'Desfazer', '']);
     if (b.status === 'block') acts.push(['unblock', 'Remover bloqueio', 'danger']);
     if (b.client_id) acts.push(['conversa', 'Abrir conversa', 'ghost']);
     const form = sheet(b.status === 'block' ? 'Bloqueio' : 'Agendamento', `<dl class="details">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
-      <div class="stack">${acts.map(([a, t, c]) => `<button type="button" class="btn block ${c}" data-act="${a}">${t}</button>`).join('')}</div>`);
+      <div class="stack">${acts.map(([a, t, c]) => `<button type="button" class="btn block ${c}" data-act="${a}">${t}</button>`).join('')}</div>
+      ${b.status === 'block' ? '' : '<details class="log"><summary>Quem mexeu neste horário</summary><div><p class="muted small">Carregando…</p></div></details>'}`);
+    $('.log', form)?.addEventListener('toggle', (e) => { if (e.target.open) drawLog($('.log div', form), b).catch(fatal); }, { once: true });
     const fixo = future ? fixedNext(b).catch((e) => { console.warn('horário fixo', e); return []; }) : Promise.resolve([]);
     fixo.then((l) => { if (l.length && form.isConnected) $('dl', form).insertAdjacentHTML('beforeend', `<dt>Horário fixo</dt><dd>mais ${l.length} depois deste</dd>`); });
     // Tem pacote que serve? O botão entra quando a resposta chega.
@@ -2571,6 +2669,7 @@
         if (a === 'unpack') { await setPackage(b, null); toast('Tirado do pacote.', 'ok'); return pronto(null, a); }
         if (a === 'cancelled' && b.client_id && !past && (await fixo).length) return askCancelFixed(b, await fixo, (falta) => pronto(falta, a));
         if (a === 'edit') return editBooking(b);
+        if (a === 'receipt') { window.open(waLink(phone, receiptMsg(b)), '_blank', 'noopener'); return; }
         if (a === 'deposit') return openDeposit(b);
         if (a === 'remind') { window.open(waLink(phone, remindMsg(b)), '_blank', 'noopener'); sentAdd('lembrados', b.id); return; }
         if (a === 'conversa') {
@@ -2611,7 +2710,8 @@
   // (dia da semana, hora, serviço, profissional). Serve para o risco de falta e para "Encher a agenda".
   // Guardado por 3 minutos para não pesar nas atualizações automáticas.
   async function loadInsights(force = false) {
-    if (!force && S.ins && S.ins.biz === S.biz.id && Date.now() - S.ins.t < 3 * MIN) return S.ins;
+    if (!force && S.ins && S.ins.biz === S.biz.id && Date.now() - S.ins.t < (S.insOld ? 3 : 20) * MIN) return S.ins; // é a leitura mais pesada: o histórico de um ano
+    S.insOld = false;
     const [cl, bk] = await Promise.all([
       allRows(() => sb.from('clients').select('id, name, phone, username, birthday').eq('business_id', S.biz.id).order('id')),
       allRows(() => sb.from('bookings').select('client_id, starts_at, ends_at, status, service_id, staff_id').eq('business_id', S.biz.id)
@@ -2674,7 +2774,7 @@
     const step = S.biz.slot_minutes;
     const minDur = Math.min(...act.map((s) => s.duration_min));
     const slots = freeSlots({
-      date, tz: tz(), durationMin: step, slotMinutes: step, hours: S.hours.filter((h) => h.weekday === weekdayOf(date)),
+      date, tz: tz(), durationMin: step, slotMinutes: step, hours: hoursOn(date),
       busy, staffIds, now: new Date(), minNoticeMin: Math.max(60, S.biz.min_notice_minutes || 0),
     });
     const wins = [];
@@ -2789,6 +2889,18 @@
   }
   /** Só o sinal foi registrado: no fim do atendimento falta o resto. */
   const onlyDeposit = (b) => !!b.paid_at && !b.part1_at && b.price_cents != null && b.paid_cents < b.price_cents;
+  // ---------- Recibo pelo WhatsApp (23/12): mensagem pronta, no WhatsApp de quem está usando o app.
+  const diaDe = (iso) => { const d = partsOf(iso).date; return `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`; };
+  const receiptEnd = () => `\n\nAgradecemos a preferência! ${S.biz.name}\nEste recibo não é nota fiscal.`;
+  function receiptMsg(b) {
+    const o = [bkSvc(b) || 'atendimento', staffName(b.staff_id) ? `com ${staffName(b.staff_id)}` : ''].filter(Boolean).join(' '), quando = `${diaDe(b.starts_at)} às ${partsOf(b.starts_at).time}`, forma = (m) => (m === 'outro' || !PAY[m] ? '' : ` no ${PAY[m] === 'Dinheiro' ? 'dinheiro' : PAY[m] === 'Cartão' ? 'cartão' : 'Pix'}`);
+    const nome = firstName(b.client_name || b.clients?.name), falta = owed(b);
+    const valor = soSinal(b) ? `Sinal recebido: ${brl(b.paid_cents)}${forma(b.paid_method)}, em ${diaDe(b.paid_at)}\nFalta pagar no dia: ${brl(falta)}`
+      : b.part1_at ? `Total recebido: ${brl(b.paid_cents)}\n${brl(b.part1_cents)}${forma(b.part1_method)}, em ${diaDe(b.part1_at)}\n${brl(b.paid_cents - b.part1_cents)}${forma(b.paid_method)}, em ${diaDe(b.paid_at)}` : `Valor recebido: ${brl(b.paid_cents)}${forma(b.paid_method)}, em ${diaDe(b.paid_at)}`;
+    return `*Recibo*${nome ? ` · ${nome}` : ''}\n${o}, ${quando}\n${valor}${receiptEnd()}`;
+  }
+  const packReceipt = (c, x) => `*Recibo*${firstName(c.name) ? ` · ${firstName(c.name)}` : ''}\nPacote ${x.name}\nValor recebido: ${brl(x.price_cents)}, em ${diaDe(x.sold_at)}${x.expires_on ? `\nVale até ${x.expires_on.slice(8, 10)}/${x.expires_on.slice(5, 7)}/${x.expires_on.slice(0, 4)}` : ''}${receiptEnd()}`;
+
   /** O que entrou num período, no formato { ...horário, paid_cents, paid_method } de CADA parte: o sinal conta no dia dele, e o resto no dele. bk = o horário inteiro. */
   async function received(from, to, cols = 'id, paid_cents, paid_method, paid_at, part1_cents, part1_method, part1_at') {
     const q = (col) => allRows(() => sb.from('bookings').select(cols).eq('business_id', S.biz.id).gte(col, from).lt(col, to).order('id'));
@@ -2806,7 +2918,7 @@
       <label>${resto ? 'Quanto você recebeu agora?' : b.part1_at ? 'Valor do resto' : justDone ? 'Quanto você recebeu?' : 'Valor recebido'}<span class="money-big"><span>R$</span><input name="value" inputmode="decimal" autocomplete="off" maxlength="12" value="${esc(centsIn(val))}" placeholder="0,00"></span></label>
       <div class="pay-opts" role="radiogroup" aria-label="Como pagou">${Object.entries(PAY).map(([k, t]) =>
         `<label><input type="radio" name="method" value="${k}" ${k === sel ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
-      ${resto ? `<p class="hint">O sinal de ${esc(money(b.paid_cents))} já está registrado. Escreva só o que entrou agora, sem ele.</p>${justDone ? '<button type="button" class="btn ghost block" id="payLater">Receber depois</button>' : '<button type="button" class="btn ghost block" id="unpay">Desfazer o sinal</button>'}` : b.paid_at ? `<p class="hint">Registrado ${esc(whenLabel(b.paid_at))}.${b.part1_at ? ` Antes disso entrou o sinal de ${esc(money(b.part1_cents))} (${esc(PAY[b.part1_method] || '')}).` : ''}</p><button type="button" class="btn ghost block" id="unpay">${b.part1_at ? 'Desfazer só o resto' : 'Desfazer pagamento'}</button>`
+      ${resto ? `<p class="hint">O sinal de ${esc(money(b.paid_cents))} já está registrado. Escreva só o que entrou agora, sem ele.</p>${justDone ? '<button type="button" class="btn ghost block" id="payLater">Receber depois</button>' : '<button type="button" class="btn ghost block" id="unpay">Desfazer o sinal</button>'}` : b.paid_at ? `<p class="hint">Registrado ${esc(whenLabel(b.paid_at))}.${b.part1_at ? ` Antes disso entrou o sinal de ${esc(money(b.part1_cents))} (${esc(PAY[b.part1_method] || '')}).` : ''}</p><button type="button" class="btn ghost block" id="unpay">${b.part1_at ? 'Desfazer só o resto' : 'Desfazer pagamento'}</button>${b.clients?.phone && b.paid_cents > 0 ? `<a class="btn ghost block" target="_blank" rel="noopener" href="${waLink(b.clients.phone, receiptMsg(b))}">Mandar recibo pelo WhatsApp</a>` : ''}`
         : justDone ? '<button type="button" class="btn ghost block" id="payLater">Receber depois</button>' : ''}`,
     { submitText: b.paid_at && !resto ? 'Salvar' : 'Recebido', onSubmit: async (f) => {
       const cents = parseMoney(f.get('value'));
@@ -2874,10 +2986,64 @@
     };
   }
 
+  // ---------- Fechar o caixa (24/12): contar a gaveta e ver se bate com o que o app registrou em dinheiro.
+  /** Fechamentos até esse dia, do mais novo para o mais antigo. null = a tabela ainda não existe ou falhou. */
+  async function closings(date) {
+    if (!isOwner()) return null;
+    const { data, error } = await sb.from('cash_closings').select('*').eq('business_id', S.biz.id).lte('day', date).order('day', { ascending: false }).limit(16);
+    if (error) { console.warn('fechamentos indisponíveis', error); return null; }
+    return data;
+  }
+  /** Quanto sobrou (+) ou faltou (−) na gaveta. */
+  const cashDiff = (x) => x.counted_cents - (x.start_cents + x.in_cents - x.out_cents);
+  const diffTxt = (d) => (d === 0 ? 'Bateu certinho ✓' : d > 0 ? `Sobrou ${money(d)}` : `Faltou ${money(-d)}`);
+  /** Comissão paga em dinheiro nesse dia, que sai da gaveta: { todas, novas }. novas = anotadas depois de o caixa ser fechado. */
+  async function cashPaidOut(date, feito) {
+    const l = must(await sb.from('commission_payments').select('cents, created_at').eq('business_id', S.biz.id).eq('paid_on', date).eq('method', 'dinheiro'));
+    return { todas: sumCents(l), novas: feito ? sumCents(l.filter((x) => new Date(x.created_at) > new Date(feito.closed_at))) : 0 };
+  }
+  async function closeCash(date, dinheiro, l, depois) {
+    const feito = l.find((x) => x.day === date), antes = l.find((x) => x.day < date), dia = date === today() ? 'hoje' : dayLabel(date);
+    const { todas, novas } = await cashPaidOut(date, feito), pagas = feito ? novas : todas; // refazendo: soma só a comissão paga depois do fechamento, que o valor guardado não tem
+    const ini = feito ? feito.start_cents : antes?.left_cents || 0, saiu = feito ? feito.out_cents + novas : todas;
+    const campo = (n, t, v, dica = '') => `<label>${t}<input name="${n}" inputmode="decimal" autocomplete="off" maxlength="12" value="${esc(v == null ? '' : centsIn(v))}" placeholder="0,00">${dica ? `<small class="muted">${esc(dica)}</small>` : ''}</label>`;
+    const form = sheet(`Fechar o caixa de ${dia}`, `
+      ${campo('ini', 'Já estava na gaveta (R$)', ini, !feito && antes?.left_cents ? `O que ficou ${relDay(antes.day)}.` : '')}
+      <div class="com-row"><span><b>Entrou em dinheiro</b><small>pela conta do app</small></span><b>${esc(money(dinheiro))}</b></div>
+      ${campo('saiu', 'Tirou da gaveta (R$)', saiu || null, pagas ? `Já pus a comissão paga em dinheiro${feito ? ' depois do fechamento' : ''}.` : 'Compras, comissão, depósito no banco.')}
+      ${campo('contou', 'Quanto tem na gaveta agora? (R$)', feito?.counted_cents)}
+      <p class="banner" id="caixaConta" role="status"></p>
+      ${campo('fica', 'Vai ficar de troco para o próximo dia (R$)', feito ? feito.left_cents : ini || null)}
+      <label>Observação <span class="muted small">(opcional)</span><input name="nota" maxlength="200" value="${esc(feito?.note || '')}"></label>
+      ${l.some((x) => x.day !== date) ? `<details class="own"><summary>Fechamentos anteriores</summary>${l.filter((x) => x.day !== date).map((x) => { const d = cashDiff(x); return `<div class="com-row"><span><b>${esc(dayLabel(x.day))}</b><small>tinha ${esc(money(x.counted_cents))}${x.note ? ` · ${esc(x.note)}` : ''}</small></span><b class="${d < 0 ? 'neg' : ''}">${esc(diffTxt(d))}</b></div>`; }).join('')}</details>` : ''}`,
+    { submitText: feito ? 'Guardar de novo' : 'Fechar o caixa', onSubmit: async () => {
+      const x = conta(); if (x.erro) throw new Error(x.erro);
+      if (x.counted_cents == null) throw new Error('Conte o dinheiro da gaveta e escreva quanto tem.');
+      if (x.left_cents > x.counted_cents) throw new Error('O troco não pode ser maior do que o que tem na gaveta.');
+      delete x.erro;
+      must(await sb.from('cash_closings').upsert({ business_id: S.biz.id, day: date, ...x, note: form.nota.value.trim(), closed_at: new Date().toISOString() }, { onConflict: 'business_id,day' }));
+      toast(`Caixa fechado. ${diffTxt(cashDiff(x))}`, cashDiff(x) < 0 ? 'warn' : 'ok'); depois(); return false;
+    } });
+    const conta = () => {
+      const le = (n) => parseMoney(form[n].value);
+      for (const n of ['ini', 'saiu', 'contou', 'fica']) if (form[n].value.trim() && le(n) == null) return { erro: 'Confira os valores, por exemplo 80 ou 80,50.' };
+      return { start_cents: le('ini') || 0, in_cents: dinheiro, out_cents: le('saiu') || 0, counted_cents: le('contou'), left_cents: le('fica') || 0 };
+    };
+    let mexeu = !!feito; form.fica.oninput = () => { mexeu = true; };
+    const mostra = () => {
+      if (!mexeu && ini) form.fica.value = centsIn(Math.min(ini, parseMoney(form.contou.value) ?? ini)); // o troco de sempre, sem passar do que tem
+      const x = conta(), el = $('#caixaConta', form), deve = x.erro ? 0 : x.start_cents + x.in_cents - x.out_cents, d = x.counted_cents == null || x.erro ? null : cashDiff(x);
+      el.textContent = x.erro || (deve < 0 ? 'Saiu mais do que tinha. Confira os valores.' : `Deveria ter ${money(deve)}.${d == null ? '' : ` ${diffTxt(d)}`}`); el.classList.toggle('warn', !!x.erro || deve < 0 || d < 0);
+    };
+    ['ini', 'saiu', 'contou'].forEach((n) => { form[n].oninput = mostra; }); mostra();
+  }
+
   /** Caixa de um dia: o que entrou (por forma de pagamento) e o que ainda falta receber. */
   async function openCash(date = today()) {
     const from = dayStartIso(date), to = dayStartIso(addDays(date, 1));
-    const [vendidos, paid, dayRes] = await Promise.all([
+    const [fech, avulsas, vendidos, paid, dayRes] = await Promise.all([
+      closings(date),
+      soldItems(from, to),
       soldPackages(from, to),
       received(from, to, BOOK_SEL),
       sb.from('bookings').select(BOOK_SEL).eq('business_id', S.biz.id).in('status', ['pending', 'confirmed', 'done'])
@@ -2887,10 +3053,11 @@
     const now = Date.now();
     const toGet = dayRows.filter((b) => attended(b, now) && unpaid(b));
     const coming = dayRows.filter((b) => !attended(b, now) && unpaid(b));
-    const entrou = [...paid, ...vendidos], total = entrou.reduce((s, b) => s + (b.paid_cents || 0), 0);
+    const entrou = [...paid, ...vendidos, ...avulsas], total = entrou.reduce((s, b) => s + (b.paid_cents || 0), 0);
     const byM = Object.keys(PAY).map((k) => [k, entrou.filter((b) => b.paid_method === k).reduce((s, b) => s + (b.paid_cents || 0), 0)]).filter(([, v]) => v);
     const toGetSum = toGet.reduce((s, b) => s + owed(b), 0);
-    const comingSum = coming.reduce((s, b) => s + owed(b), 0);
+    const dinheiro = byM.find(([k]) => k === 'dinheiro')?.[1] || 0, fechado = fech?.find((x) => x.day === date);
+    const comingSum = coming.reduce((s, b) => s + owed(b), 0), saiuDepois = fechado ? (await cashPaidOut(date, fechado)).novas : 0;
     const isToday = date === today();
     [...dayRows, ...paid.map((x) => x.bk)].forEach((b) => S.bk.set(b.id, b));
     const line = (b, btn) => `<div class="pend"><button type="button" class="pend-info" data-pay="${b.id}"><b>${esc(bookingName(b))}</b>
@@ -2910,10 +3077,18 @@
       ${toGet.length ? `<h4>A receber</h4>${toGet.map((b) => line(b, `<div class="actions"><b class="amt">${esc(brl(soSinal(b) ? owed(b) : b.price_cents))}</b><button type="button" class="btn small primary" data-pay="${b.id}">Receber</button></div>`)).join('')}` : ''}
       ${paid.length ? `<h4>Recebido</h4>${paid.map((b) => line(b, `<div class="actions"><span class="paid amt">${b.parte ? `${b.parte} ` : ''}${esc(money(b.paid_cents))} · ${esc(PAY[b.paid_method] || '')}</span></div>`)).join('')}` : ''}
       ${vendidos.length ? `<h4>Pacotes vendidos</h4>${vendidos.map((x) => `<div class="pend"><div class="pend-info"><b>${esc(clientLabel(x.clients))}</b><small>${esc(x.name)}</small></div><div class="actions"><span class="paid amt">${esc(money(x.paid_cents))} · ${esc(PAY[x.paid_method] || '')}</span></div></div>`).join('')}` : ''}
+      ${avulsas.length ? `<h4>Vendas avulsas</h4>${avulsas.map((x) => `<div class="com-row"><span><b>${esc(x.what)}</b><small>${esc([x.kind === 'gorjeta' ? `para ${staffName(x.staff_id)}` : '', PAY[x.method]].filter(Boolean).join(' · '))}</small></span><b>${esc(money(x.cents))}</b><button type="button" class="icon-btn" data-sx="${x.id}" aria-label="Remover ${esc(x.what)}">✕</button></div>`).join('')}` : ''}
       ${!toGet.length && !entrou.length ? '<p class="muted">Nenhum pagamento neste dia.</p>' : ''}
+      <button type="button" class="btn ghost block" id="addSale">+ Venda avulsa (produto ou gorjeta)</button>
+      ${fechado ? `<div class="banner ${cashDiff(fechado) < 0 ? 'warn' : ''}"><b>Caixa fechado ${partsOf(fechado.closed_at).date === date ? `às ${partsOf(fechado.closed_at).time}` : relDay(partsOf(fechado.closed_at).date)}.</b> ${esc(diffTxt(cashDiff(fechado)))}${fechado.note ? ` · ${esc(fechado.note)}` : ''}
+        ${dinheiro !== fechado.in_cents ? `<br>Depois disso, o dinheiro do dia mudou de ${esc(money(fechado.in_cents))} para ${esc(money(dinheiro))}. Feche de novo.` : ''}${saiuDepois ? `<br>Depois disso, saiu ${esc(money(saiuDepois))} de comissão em dinheiro. Feche de novo.` : ''}</div>` : ''}
+      ${fech ? `<button type="button" class="btn ghost block" id="closeDay">${fechado ? 'Refazer o fechamento' : 'Fechar o caixa'}</button>` : ''}
       <p class="hint">Para registrar: toque no atendimento › "Receber pagamento". Quando você marca "Atendimento feito", o app já pergunta quanto recebeu.</p>`;
     const form = sheet('Caixa do dia', body);
     const reopen = () => openCash(date).catch(fatal);
+    $('#closeDay', form)?.addEventListener('click', (e) => busy(e.currentTarget, () => closeCash(date, dinheiro, fech, reopen)));
+    $('#addSale', form).onclick = (e) => busy(e.currentTarget, () => newSale(date, reopen));
+    $$('[data-sx]', form).forEach((b) => { b.onclick = () => { const x = avulsas.find((y) => y.id === b.dataset.sx); if (confirm(`Remover "${x.what}" (${money(x.cents)}) do caixa?`)) busy(b, async () => { must(await sb.from('sales').delete().eq('id', x.id)); toast('Venda removida.', 'ok'); if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true }); reopen(); }); }; });
     $$('[data-pay]', form).forEach((el) => { el.onclick = () => openPayment(S.bk.get(el.dataset.pay), { back: reopen }); });
     $$('[data-cash]', form).forEach((el) => { el.onclick = () => { el.disabled = true; openCash(el.dataset.cash).catch(fatal); }; });
   }
@@ -2975,7 +3150,7 @@
   /** O negócio estava aberto neste instante? (pelos horários de funcionamento) */
   function wasOpen(iso) {
     const p = partsOf(iso);
-    return S.hours.some((h) => h.weekday === p.weekday && h.opens.slice(0, 5) <= p.time && p.time < h.closes.slice(0, 5));
+    return hoursOn(p.date).some((h) => h.opens.slice(0, 5) <= p.time && p.time < h.closes.slice(0, 5));
   }
   /** "Feito pela secretária": mostra em reais o que ela marcou sozinha (e quanto foi com o negócio fechado). */
   function winCard(rows) {
@@ -2994,17 +3169,16 @@
     </section>`;
   }
 
-  /** Caixa de hoje (resumo; o toque abre o caixa completo). Só aparece se teve atendimento ou pagamento hoje. */
+  /** Caixa de hoje (resumo; o toque abre o caixa completo). 24/12: aparece sempre; antes sumia sem pagamento no dia, e de manhã não dava para abrir o caixa de ontem nem vender um produto. */
   function cashCard(H, paidToday) {
     const now = Date.now();
     const toGet = H.filter((b) => b.status !== 'block' && attended(b, now) && unpaid(b));
     const got = paidToday.reduce((s, b) => s + (b.paid_cents || 0), 0);
-    if (!toGet.length && !paidToday.length) return '';
     const toGetSum = toGet.reduce((s, b) => s + owed(b), 0);
     const byM = Object.keys(PAY).map((k) => [k, paidToday.filter((b) => b.paid_method === k).reduce((s, b) => s + (b.paid_cents || 0), 0)]).filter(([, v]) => v);
     return `<button type="button" class="card rep-card cash-card" id="toCash">
       <span class="grow"><small>Caixa de hoje</small><b>${esc(money(got))} <span class="muted small">recebido</span></b>
-      <small>${toGet.length ? `<span class="due">${esc(money(toGetSum))} a receber (${toGet.length})</span>` : 'Tudo recebido ✓'}${byM.length ? ' · ' + byM.map(([k, v]) => `${PAY[k]} ${esc(money(v))}`).join(' · ') : ''}</small></span><b class="go">›</b></button>`;
+      <small>${toGet.length ? `<span class="due">${esc(money(toGetSum))} a receber (${toGet.length})</span>` : paidToday.length ? 'Tudo recebido ✓' : 'Nada registrado ainda. Dá para ver outros dias.'}${byM.length ? ' · ' + byM.map(([k, v]) => `${PAY[k]} ${esc(money(v))}`).join(' · ') : ''}</small></span><b class="go">›</b></button>`;
   }
   /** Lembrar quem vem amanhã (só confirmados com WhatsApp; some quando todos foram lembrados). */
   function remindCard(rows) {
@@ -3065,17 +3239,22 @@
       sb.from('waitlist').select('*').eq('business_id', id).eq('status', 'waiting').order('created_at').limit(100),
       loadInsights().catch((e) => { console.warn('histórico indisponível', e); return null; }),
     ]);
-    const P = must(pend), H = must(hoje), C = must(convs), M = must(mes).filter((b) => attended(b)), W = must(sec);
-    const PG = pago, AM = must(amanha), BD = must(aniv), WL = must(espera);
-    const [PV, GA, AV, FER, WS, FP] = await Promise.all([
+    const eu = S.eu?.staff_id; // da equipe e atende: o Início mostra o que é dela
+    const P = soDe(must(pend), eu), H = soDe(must(hoje), eu), C = must(convs), M = must(mes).filter((b) => attended(b)), W = must(sec);
+    const PG = pago, AM = soDe(must(amanha), eu), BD = must(aniv), WL = must(espera);
+    const noDinheiro = (opts.quiet ? S.homeSub : opts.sub) === 'dinheiro'; // o Início se renova a cada 30 s: gastos e acertos só são lidos na tela deles
+    const [VM, META, CP, PV, GA, AV, FER, WS, FP] = await Promise.all([
+      isOwner() ? soldItems(dayStartIso(ym + '-01'), dayStartIso(ymAdd(ym, 1) + '-01')) : [], // vendas avulsas do mês
+      noDinheiro ? loadGoal(ym).catch((e) => { console.warn('meta', e); return null; }) : null,
+      isOwner() && noDinheiro && (S.staff.length > 1 || S.staff.some((p) => p.commission_pct != null)) ? loadPayouts(ym) : null,
       soldPackages(dayStartIso(t), dayStartIso(addDays(t, 1))),
-      loadExpenses(ym).catch(() => null),
+      noDinheiro ? loadExpenses(ym).catch(() => null) : null,
       reviewRows().catch((e) => { console.warn('avaliação', e); return []; }),
       holidaySoon().catch((e) => { console.warn('feriado', e); return null; }),
       WL.length ? waitSlots(WL) : new Map(),
       S.ins ? fillPlan(WL).catch((e) => { console.warn('encher a agenda indisponível', e); return { windows: [], invites: [] }; }) : { windows: [], invites: [] },
     ]);
-    PG.push(...PV); // pacote vendido hoje também entrou hoje
+    PG.push(...PV, ...VM.filter((x) => partsOf(x.at).date === t)); // pacote e venda avulsa de hoje também entraram hoje
     const mesTotal = M.reduce((s, b) => s + charged(b), 0);
     const list = checklist();
     const done = list.filter((x) => x[0]).length;
@@ -3084,7 +3263,7 @@
     const hr = Number(localParts(new Date(), tz()).time.slice(0, 2));
     const hello = hr < 5 ? 'Boa noite' : hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite';
 
-    const who = firstName(isOwner() ? S.biz.owner_name : S.meuNome);
+    const who = firstName(isOwner() ? S.biz.owner_name : S.eu?.nome);
     const dateLong = (() => { const p = localParts(new Date(), tz()); return `${WD[p.weekday]}, ${Number(p.date.slice(8, 10))} de ${MONTHS[Number(p.date.slice(5, 7)) - 1]}`; })();
     // 24/11 (pedido do Eduardo, desenho aprovado no Claude Design): o Início mostra só o que precisa da pessoa agora.
     // Dinheiro (caixa, mês, secretária) e Avisar clientes (lembrar, aniversários, vaga, encher a agenda) viram telas
@@ -3106,9 +3285,13 @@
       html += `<button type="button" class="card rep-card" id="toReport">
         <span class="grow"><small>${esc(MONTHS[Number(ym.slice(5, 7)) - 1])} até agora</small><b>${esc(money(mesTotal))}</b>
         <small>${M.length} atendimento${M.length === 1 ? '' : 's'} · ver relatório do mês</small></span><b class="go">›</b></button>`;
-      if (GA) { const g = sumCents(GA), sobra = mesTotal - commissionOf(M) - g;
+      if (META) html += goalCard(META, mesTotal + soProdutos(VM), ym);
+      if (GA) { const g = sumCents(GA), sobra = mesTotal + soProdutos(VM) - commissionOf(M) - g;
         html += `<button type="button" class="card rep-card" id="toExp"><span class="grow"><small>Gastos de ${esc(MONTHS[Number(ym.slice(5, 7)) - 1])}</small><b>${esc(money(g))}</b>
         <small>${g ? `Sobrou até agora: <b class="${sobra < 0 ? 'neg' : 'pos'}">${esc(signed(sobra))}</b>` : 'Anote aluguel, produtos e contas para ver quanto sobra'}</small></span><b class="go">›</b></button>`; }
+      if (CP) { const rs = payoutRows(M, CP, VM), falta = rs.reduce((s, r) => s + Math.max(0, r.falta), 0);
+        if (rs.length) html += `<button type="button" class="card rep-card" id="toCom"><span class="grow"><small>Comissões de ${esc(MONTHS[Number(ym.slice(5, 7)) - 1])}</small><b>${esc(money(rs.reduce((s, r) => s + r.ganhou, 0)))}</b>
+        <small>${falta ? `<span class="due">Falta pagar ${esc(money(falta))}</span>` : 'Tudo pago ✓'}</small></span><b class="go">›</b></button>`; }
       html += winCard(W) || '<p class="muted">Quando a secretária ou o link marcarem horários sozinhos, o valor aparece aqui.</p>';
       html += '</div>';
     } else if (sub === 'avisar') {
@@ -3200,12 +3383,16 @@
         ${dono ? `<button type="button" class="tile t-navy short" data-home-sub="dinheiro"><svg class="tile-ic" viewBox="0 0 64 40" aria-hidden="true"><path d="M22 4a16 16 0 1016 20A13 13 0 0122 4z" fill="#FFD66B"/><circle cx="46" cy="8" r="2" fill="#fff"/><circle cx="56" cy="20" r="1.5" fill="#fff" opacity=".7"/><circle cx="40" cy="30" r="1.2" fill="#fff" opacity=".6"/></svg>
           <span><b>${W.length ? `${W.length} ${W.length === 1 ? 'marcado' : 'marcados'}` : 'Secretária'}</b><small>${W.length ? (nightN ? `${nightN} com o negócio fechado` : 'por ela e pelo link em 7 dias') : 'ainda não marcou nada'}</small></span></button>` : ''}
       </div>`;
+      if (eu && S.eu.pct != null) { const l = M.filter((b) => b.staff_id === eu);
+        html += `<button type="button" class="card rep-card" id="toMine"><span class="grow"><small>Minha comissão em ${esc(MONTHS[Number(ym.slice(5, 7)) - 1])}</small><b>${esc(money(myShare(l)))}</b>
+        <small>${l.length} atendimento${l.length === 1 ? '' : 's'} · ${esc(pctTxt(S.eu.pct))}</small></span><b class="go">›</b></button>`; }
       html += '</div>';
     }
 
     if (stale(opts)) return;
     const v = $('#view');
     v.innerHTML = html;
+    $('#toMine', v)?.addEventListener('click', (e) => { const b = e.currentTarget; b.disabled = true; openMine(ym).catch(fatal).finally(() => { b.disabled = false; }); });
     bindBookingRows(v);
     $$('[data-goto]', v).forEach((b) => { b.onclick = () => go('ajustes', { open: b.dataset.goto }); });
     $('#fimLater', v)?.addEventListener('click', () => { store.set('fimcfg.' + S.biz.id, '1'); $('.fim-cfg', v)?.remove(); });
@@ -3218,7 +3405,9 @@
     $('[data-bot]', v)?.addEventListener('click', () => $('#botPill').click());
     $$('[data-skip]', v).forEach((b) => { b.onclick = () => { S.homeSkip.add(b.dataset.skip); go('inicio', { quiet: true }); }; });
     $('[data-unskip]', v)?.addEventListener('click', () => { S.homeSkip.clear(); go('inicio', { quiet: true }); });
+    $('#toGoal', v)?.addEventListener('click', (e) => { const b = e.currentTarget; if (b.disabled) return; b.disabled = true; openGoal(ym, META.meta).catch(fatal).finally(() => { b.disabled = false; }); });
     $('#toExp', v)?.addEventListener('click', (e) => { const b = e.currentTarget; if (b.disabled) return; b.disabled = true; openExpenses(ymOf(today())).catch(fatal).finally(() => { b.disabled = false; }); });
+    $('#toCom', v)?.addEventListener('click', (e) => { const b = e.currentTarget; b.disabled = true; openPayouts(ymOf(today())).catch(fatal).finally(() => { b.disabled = false; }); });
     $('#toCash')?.addEventListener('click', (e) => {
       const b = e.currentTarget;
       if (b.disabled) return;
@@ -3274,6 +3463,39 @@
   }
   /** Os gastos que contam num mês: os dele, e os de todo mês que já começaram e não pararam. */
   const expensesIn = (list, ym) => list.filter((x) => (x.monthly ? ymOf(x.day) <= ym && (!x.until || ymOf(x.until) >= ym) : ymOf(x.day) === ym)).sort((a, b) => a.day.slice(8) - b.day.slice(8) || a.what.localeCompare(b.what));
+  // ---------- Meta do mês (24/12): quanto falta, e quanto precisa entrar por dia aberto.
+  /** null = a tabela ainda não existe ou falhou. marcado = o que ainda está na agenda deste mês. */
+  async function loadGoal(ym) {
+    if (!isOwner()) return null;
+    const [g, ag] = await Promise.all([
+      sb.from('month_goals').select('month, cents').eq('business_id', S.biz.id).lte('month', ym + '-01').order('month', { ascending: false }).limit(1),
+      allRows(() => sb.from('bookings').select('starts_at, ends_at, status, price_cents, paid_cents, paid_at, deposit_cents, package_id, part1_at').eq('business_id', S.biz.id).in('status', ['pending', 'confirmed']).gte('starts_at', dayStartIso(today())).lt('starts_at', dayStartIso(ymAdd(ym, 1) + '-01')).order('id')),
+    ]);
+    if (g.error || ag.error) { console.warn('meta indisponível', g.error || ag.error); return null; }
+    let dias = 0; for (let d = today(); ymOf(d) === ym; d = addDays(d, 1)) if (hoursOn(d).length) dias++;
+    return { meta: g.data[0]?.cents || 0, marcado: ag.data.filter((b) => !attended(b)).reduce((s, b) => s + charged(b), 0), dias };
+  }
+  const goalMath = (feito, { meta, marcado, dias }) => ({ pct: Math.floor((feito / meta) * 100), falta: Math.max(0, meta - feito), previsto: feito + marcado, porDia: dias && feito < meta ? Math.ceil((meta - feito) / dias / 100) * 100 : 0 });
+  function goalCard(g, feito, ym) {
+    const mes = MONTHS[Number(ym.slice(5, 7)) - 1];
+    if (!g.meta) return `<button type="button" class="card rep-card" id="toGoal"><span class="grow"><small>Meta de ${esc(mes)}</small><b class="muted">Sem meta</b><small>Escolha quanto quer faturar e veja quanto falta</small></span><b class="go">›</b></button>`;
+    const x = goalMath(feito, g), bateu = feito >= g.meta;
+    return `<button type="button" class="card rep-card" id="toGoal"><span class="grow"><small>Meta de ${esc(mes)}: ${esc(money(g.meta))}</small><b>${bateu ? 'Meta batida! 🎉' : `Faltam ${esc(money(x.falta))}`}</b>
+      <span class="progress goal" role="img" aria-label="${x.pct}% da meta"><i style="width:${Math.min(100, x.pct)}%"></i></span>
+      <small>${x.pct}% feito${bateu ? ` · ${esc(money(feito - g.meta))} acima` : `${x.porDia ? ` · ${esc(money(x.porDia))} por dia, em ${g.dias} dia${g.dias === 1 ? '' : 's'}` : ''}${g.marcado ? `<br>Com o que já está marcado, chega a ${esc(money(x.previsto))}${x.previsto >= g.meta ? ' ✓' : ''}` : ''}`}</small></span><b class="go">›</b></button>`;
+  }
+  async function openGoal(ym, meta) {
+    const m0 = ymAdd(ym, -1), [bk, pr] = await Promise.all([feitosNoMes(m0), soldItems(dayStartIso(m0 + '-01'), dayStartIso(ym + '-01'))]), antes = bk.filter((b) => attended(b)).reduce((s, b) => s + charged(b), 0) + soProdutos(pr);
+    const redondo = (c) => Math.round(c / 10000) * 10000, ideias = antes >= 10000 ? [['Igual', antes], ['10% a mais', antes * 1.1], ['20% a mais', antes * 1.2]].map(([t, c]) => [t, redondo(c)]) : [];
+    const guarda = async (cents) => { must(await sb.from('month_goals').upsert({ business_id: S.biz.id, month: ym + '-01', cents }, { onConflict: 'business_id,month' })); closeSheet(); toast(cents ? 'Meta guardada ✅' : 'Meta retirada.', 'ok'); go('inicio', { quiet: true, keepScroll: true }); };
+    const form = sheet('Meta do mês', `<label>Quanto você quer faturar em ${esc(MONTHS[Number(ym.slice(5, 7)) - 1])}?<span class="money-big"><span>R$</span><input name="valor" inputmode="decimal" autocomplete="off" maxlength="12" value="${esc(meta ? centsIn(meta) : '')}" placeholder="0,00"></span></label>
+      ${ideias.length ? `<p class="hint">Em ${esc(MONTHS[Number(m0.slice(5, 7)) - 1])} foram ${esc(money(antes))}.</p><div class="qr-chips">${ideias.map(([t, c]) => `<button type="button" class="btn small ghost" data-meta="${c}">${t}: ${esc(money(c))}</button>`).join('')}</div>` : ''}
+      <p class="hint">Conta os atendimentos feitos e os produtos vendidos. Vale também para os próximos meses, até você mudar. Só você vê.</p>
+      ${meta ? '<button type="button" class="btn ghost block" id="semMeta">Tirar a meta</button>' : ''}`, { submitText: 'Guardar meta', onSubmit: async (f) => { const c = Math.round(parseBR(f.get('valor')) * 100); if (!(c > 0 && c <= 1e9)) throw new Error('Escreva a meta, por exemplo 10.000.'); await guarda(c); return false; } });
+    $$('[data-meta]', form).forEach((b) => { b.onclick = () => { form.valor.value = centsIn(Number(b.dataset.meta)); }; });
+    $('#semMeta', form)?.addEventListener('click', (e) => busy(e.currentTarget, () => guarda(0)));
+  }
+
   /** null = não é o dono, ou a tabela ainda não existe: a tela segue sem os gastos. */
   async function loadExpenses(ym) {
     if (!isOwner()) return null;
@@ -3284,20 +3506,70 @@
   const sumCents = (l) => l.reduce((s, x) => s + x.cents, 0);
   const signed = (c) => (c < 0 ? '− ' : '') + money(Math.abs(c));
   /** As três contas do "quanto sobrou". */
-  const leftRows = (rev, com, gastos) => `<div class="com-list"><div class="com-row"><span><b>Faturamento</b></span><b>${esc(money(rev))}</b></div>
+  const leftRows = (rev, com, gastos, vendas = 0) => `<div class="com-list"><div class="com-row"><span><b>Faturamento</b></span><b>${esc(money(rev))}</b></div>
+      ${vendas ? `<div class="com-row"><span><b>Produtos vendidos</b></span><b>${esc(money(vendas))}</b></div>` : ''}
       ${com ? `<div class="com-row"><span><b>Comissões</b></span><b>${esc(signed(-com))}</b></div>` : ''}
       <div class="com-row"><span><b>Gastos</b></span><b>${gastos ? esc(signed(-gastos)) : esc(money(0))}</b></div>
-      <div class="com-row total"><span><b>Sobrou</b></span><b class="${rev - com - gastos < 0 ? 'neg' : ''}">${esc(signed(rev - com - gastos))}</b></div></div>`;
+      <div class="com-row total"><span><b>Sobrou</b></span><b class="${rev + vendas - com - gastos < 0 ? 'neg' : ''}">${esc(signed(rev + vendas - com - gastos))}</b></div></div>`;
+
+  // ---------- Acerto da comissão (23/12): quanto cada um ganhou no mês, quanto já recebeu e quanto falta.
+  async function loadPayouts(ym) {
+    const { data, error } = await sb.from('commission_payments').select('id, staff_id, cents, method, paid_on').eq('business_id', S.biz.id).eq('month', ym + '-01').order('paid_on').order('id').limit(500);
+    if (error) { console.warn('acertos indisponíveis', error); return null; }
+    return data;
+  }
+  /** Por pessoa com comissão (ou que já recebeu): ganhou, recebeu, falta (negativo = recebeu a mais). */
+  function payoutRows(list, pays, vendas = []) {
+    const m = new Map(), de = (id) => { if (!m.has(id)) m.set(id, { id, n: 0, c: 0, pagos: [] }); return m.get(id); };
+    for (const b of list) if (b.staff_id && pctOf(b.staff_id) != null) { const r = de(b.staff_id); r.n++; r.c += charged(b); }
+    for (const v of vendas) if (v.kind === 'gorjeta' && v.staff_id) { const r = de(v.staff_id); r.gorj = (r.gorj || 0) + v.cents; }
+    for (const p of pays) de(p.staff_id).pagos.push(p);
+    return [...m.values()].map((r) => { const ganhou = Math.round((r.c * (pctOf(r.id) || 0)) / 100) + (r.gorj || 0), recebeu = sumCents(r.pagos); return { ...r, ganhou, recebeu, falta: ganhou - recebeu }; }).sort((a, b) => b.ganhou - a.ganhou);
+  }
+  const feitosNoMes = async (ym) => must(await allRows(() => sb.from('bookings').select('id, starts_at, ends_at, status, price_cents, paid_cents, paid_at, deposit_cents, package_id, part1_at, staff_id').eq('business_id', S.biz.id).in('status', ['done', 'confirmed']).gte('starts_at', dayStartIso(ym + '-01')).lt('starts_at', dayStartIso(ymAdd(ym, 1) + '-01')).order('id'))).filter((b) => attended(b));
+  async function openPayouts(ym) {
+    const cur = ymOf(today()), [pays, feitos, vendas] = await Promise.all([loadPayouts(ym), feitosNoMes(ym), soldItems(dayStartIso(ym + '-01'), dayStartIso(ymAdd(ym, 1) + '-01'))]);
+    if (!pays) throw new Error('Não consegui abrir os acertos. Tente de novo.');
+    const rows = payoutRows(feitos, pays, vendas), falta = rows.reduce((s, r) => s + Math.max(0, r.falta), 0);
+    const form = sheet('Comissões', `<div class="rep-nav"><button type="button" class="icon-btn" data-pm="${ymAdd(ym, -1)}" aria-label="Mês anterior">‹</button><b>${esc(monthName(ym))}</b>
+        <button type="button" class="icon-btn" data-pm="${ymAdd(ym, 1)}" aria-label="Próximo mês" ${ym >= cur ? 'disabled style="visibility:hidden"' : ''}>›</button></div>
+      <div class="rep-tiles"><div class="big"><small>Falta pagar</small><b>${esc(money(falta))}</b>${ym === cur && rows.length ? '<small>até agora; o mês ainda não acabou</small>' : ''}</div></div>
+      ${rows.map((r) => `<div class="com-row"><span><b>${esc(staffName(r.id) || '—')}</b><small>ganhou ${esc(money(r.ganhou))}${r.gorj ? ` (${esc(money(r.gorj))} de gorjeta)` : ''}${r.recebeu ? ` · recebeu ${esc(money(r.recebeu))}` : ''}</small></span>
+        ${r.falta > 0 ? `<button type="button" class="btn small primary" data-pagar="${r.id}">Pagar ${esc(money(r.falta))}</button>` : `<span class="chip ${r.falta < 0 ? 'warn' : 'ok'}">${r.falta < 0 ? `${esc(money(-r.falta))} a mais` : 'Tudo pago ✓'}</span>`}</div>
+        ${r.pagos.map((p) => `<div class="com-row sub"><span><small>${esc(dayLabel(p.paid_on))} · ${esc(PAY[p.method] || '')}</small></span><small>${esc(money(p.cents))}</small><button type="button" class="icon-btn" data-despaga="${p.id}" aria-label="Desfazer pagamento de ${esc(money(p.cents))}">✕</button></div>`).join('')}`).join('')
+        || '<p class="muted">Nenhuma comissão neste mês. Cadastre a porcentagem em Ajustes › Quem atende › Editar.</p>'}
+      <p class="hint">O pagamento da comissão não entra nos gastos: em "Quanto sobrou" ela já é descontada.</p>`);
+    $$('[data-pm]', form).forEach((b) => { b.onclick = () => { b.disabled = true; openPayouts(b.dataset.pm).catch(fatal); }; });
+    $$('[data-pagar]', form).forEach((b) => { b.onclick = () => payStaff(rows.find((r) => r.id === b.dataset.pagar), ym); });
+    $$('[data-despaga]', form).forEach((b) => { b.onclick = () => { const p = pays.find((x) => x.id === b.dataset.despaga); if (confirm(`Desfazer o pagamento de ${money(p.cents)}?`)) busy(b, async () => { must(await sb.from('commission_payments').delete().eq('id', p.id)); toast('Pagamento desfeito.', 'ok'); await openPayouts(ym); }); }; });
+  }
+  function payStaff(r, ym) {
+    const last = store.get('payMethod'), sel = PAY[last] ? last : 'pix', nome = staffName(r.id);
+    sheet(`Pagar ${firstName(nome) || nome}`, `<p>Comissão de ${esc(monthName(ym))}: ganhou ${esc(money(r.ganhou))}${r.recebeu ? ` e já recebeu ${esc(money(r.recebeu))}` : ''}.</p>
+      <label>Quanto você pagou?<span class="money-big"><span>R$</span><input name="value" inputmode="decimal" autocomplete="off" maxlength="12" value="${esc(centsIn(r.falta))}"></span></label>
+      <div class="pay-opts" role="radiogroup" aria-label="Como pagou">${Object.entries(PAY).map(([k, t]) => `<label><input type="radio" name="method" value="${k}" ${k === sel ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+      <label>Dia<input name="day" type="date" value="${today()}" max="${today()}" required></label>
+      <p class="hint">Aqui você só anota. O dinheiro você manda pelo seu banco.</p>`, { submitText: 'Anotar pagamento', onSubmit: async (f) => {
+      const cents = parseMoney(f.get('value')), dia = String(f.get('day'));
+      if (!cents) throw new Error('Confira o valor, por exemplo 80 ou 80,50.');
+      if (!/^\d{4}-\d\d-\d\d$/.test(dia)) throw new Error('Escolha o dia.');
+      must(await sb.from('commission_payments').insert({ business_id: S.biz.id, staff_id: r.id, month: ym + '-01', cents, method: PAY[f.get('method')] ? String(f.get('method')) : 'pix', paid_on: dia }));
+      toast(`Anotado: ${money(cents)} para ${firstName(nome) || nome} ✅`, 'ok');
+      await openPayouts(ym);
+      if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true });
+      return false;
+    } });
+  }
 
   async function openExpenses(ym) {
-    const cur = ymOf(today()), [gastos, bk] = await Promise.all([loadExpenses(ym),
+    const cur = ymOf(today()), [vendas, gastos, bk] = await Promise.all([soldItems(dayStartIso(ym + '-01'), dayStartIso(ymAdd(ym, 1) + '-01')), loadExpenses(ym),
       allRows(() => sb.from('bookings').select('id, starts_at, ends_at, status, price_cents, paid_cents, paid_at, deposit_cents, package_id, part1_at, staff_id').eq('business_id', S.biz.id).in('status', ['done', 'confirmed']).gte('starts_at', dayStartIso(ym + '-01')).lt('starts_at', dayStartIso(ymAdd(ym, 1) + '-01')).order('id'))]);
     if (!gastos) throw new Error('Não consegui abrir os gastos. Tente de novo.');
     const feitos = must(bk).filter((b) => attended(b)), rev = feitos.reduce((s, b) => s + charged(b), 0), t = today();
     const form = sheet('Gastos do mês', `<div class="rep-nav">
         <button type="button" class="icon-btn" data-gm="${ymAdd(ym, -1)}" aria-label="Mês anterior">‹</button><b>${esc(monthName(ym))}</b>
         <button type="button" class="icon-btn" data-gm="${ymAdd(ym, 1)}" aria-label="Próximo mês" ${ym >= cur ? 'disabled style="visibility:hidden"' : ''}>›</button></div>
-      ${leftRows(rev, commissionOf(feitos), sumCents(gastos))}
+      ${leftRows(rev, commissionOf(feitos), sumCents(gastos), soProdutos(vendas))}
       ${ym === cur ? '<p class="hint">Faturamento até agora. Os gastos são os do mês inteiro.</p>' : ''}
       ${gastos.length ? `<h4>Anotados</h4><div class="com-list">${gastos.map((x) => `<div class="com-row"><span><b>${esc(x.what)}</b><small>dia ${Number(x.day.slice(8))}${x.monthly ? ' · todo mês' : ''}</small></span><b>${esc(money(x.cents))}</b><button type="button" class="icon-btn" data-gx="${x.id}" aria-label="Remover ${esc(x.what)}">✕</button></div>`).join('')}</div>` : ''}
       <h4>Anotar um gasto</h4>
@@ -3332,7 +3604,8 @@
   async function openReport(ym) {
     const cur = ymOf(today());
     const from = dayStartIso(ymAdd(ym, -1) + '-01'), mid = dayStartIso(ym + '-01'), to = dayStartIso(ymAdd(ym, 1) + '-01');
-    const [vendidos, gastos, bk, nc, pg] = await Promise.all([
+    const [avulsas, vendidos, gastos, bk, nc, pg] = await Promise.all([
+      soldItems(mid, to),
       soldPackages(mid, to),
       loadExpenses(ym),
       allRows(() => sb.from('bookings').select('starts_at, ends_at, status, price_cents, paid_cents, paid_method, paid_at, service_id, extra_service_ids, staff_id, client_id, client_name, created_by, service_label, package_id, deposit_cents, part1_cents, part1_method, part1_at')
@@ -3341,11 +3614,14 @@
       // Recebido no mês (pela data do pagamento, inclui sinal de horário de outro mês)
       received(mid, to),
     ]);
-    const all = must(bk), paidRows = [...pg, ...vendidos];
+    const all = must(bk), paidRows = [...pg, ...vendidos, ...avulsas];
     if (nc.error) throw new Error(friendly(nc.error));
     const now = Date.now();
     const inMonth = all.filter((b) => b.starts_at >= mid);
-    const prevRev = all.filter((b) => b.starts_at < mid && attended(b, now)).reduce((s, b) => s + charged(b), 0);
+    // 24/12: no mês que ainda não acabou, compara com o mesmo pedaço do mês passado. Antes, no dia 5, aparecia "▼ 80%".
+    const nowP = localParts(new Date(), tz()), antes = ymAdd(ym, -1), fimAntes = addDays(ym + '-01', -1), mesmoDia = `${antes}-${nowP.date.slice(8)}`;
+    const corte = ym === cur ? localToUtc(mesmoDia < fimAntes ? mesmoDia : fimAntes, nowP.time, tz()).getTime() : Infinity;
+    const prevRev = all.filter((b) => b.starts_at < mid && attended(b, now) && new Date(b.starts_at).getTime() < corte).reduce((s, b) => s + charged(b), 0);
     const A = inMonth.filter((b) => attended(b, now));
     const rev = A.reduce((s, b) => s + charged(b), 0);
     const ahead = inMonth.filter((b) => ['pending', 'confirmed'].includes(b.status) && new Date(b.starts_at).getTime() >= now);
@@ -3397,34 +3673,91 @@
         <b>${esc(monthName(ym))}</b>
         <button type="button" class="icon-btn" data-ym="${ymAdd(ym, 1)}" aria-label="Próximo mês" ${ym >= cur ? 'disabled style="visibility:hidden"' : ''}>›</button>
       </div>
+      <p class="center"><button type="button" class="link-btn" id="repYear">Ver ${ym.slice(0, 4)} inteiro</button></p>
       <div class="rep-tiles">
         <div class="big"><small>Faturamento${ym === cur ? ' até agora' : ''}</small><b>${esc(money(rev))}</b>
-          <small>${diff == null ? '' : `<span class="${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff)}%</span> em relação a ${esc(MONTHS[Number(ymAdd(ym, -1).slice(5, 7)) - 1])}`}${ahead.length ? `${diff == null ? '' : ' · '}+ ${esc(money(aheadRev))} ainda agendado` : ''}</small></div>
+          <small>${diff == null ? '' : `<span class="${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff)}%</span> em relação a ${esc(MONTHS[Number(antes.slice(5, 7)) - 1])}${ym === cur ? ', até o mesmo dia' : ''}`}${ahead.length ? `${diff == null ? '' : ' · '}+ ${esc(money(aheadRev))} ainda agendado` : ''}</small></div>
         <div><b>${A.length}</b><small>atendimentos</small></div>
         <div><b>${people}</b><small>pessoas atendidas</small></div>
         <div><b>${esc(money(ticket))}</b><small>valor médio por atendimento</small></div>
-        <div><b>${nc.count || 0}</b><small>clientes novos</small></div>
-        <div><b>${noshow}</b><small>faltas${noshow ? ` (${pct(noshow, noshow + A.length)}%)` : ''}</small></div>
+        <div><b>${nc.count || 0}</b><small>cliente${nc.count === 1 ? ' novo' : 's novos'}</small></div>
+        <div><b>${noshow}</b><small>falta${noshow === 1 ? '' : 's'}${noshow ? ` (${pct(noshow, noshow + A.length)}%)` : ''}</small></div>
         <div><b>${cancelled}</b><small>cancelados</small></div>
       </div>
-      ${gastos ? `<h4>Quanto sobrou</h4>${leftRows(rev, comTotal, sumCents(gastos))}<p><button type="button" class="link-btn" id="repExp">${gastos.length ? 'Ver e anotar gastos' : 'Anotar os gastos do mês'}</button></p>` : ''}
+      ${gastos ? `<h4>Quanto sobrou</h4>${leftRows(rev, comTotal, sumCents(gastos), soProdutos(avulsas))}<p><button type="button" class="link-btn" id="repExp">${gastos.length ? 'Ver e anotar gastos' : 'Anotar os gastos do mês'}</button></p>` : ''}
       ${A.length ? `<h4>Serviços que mais saem</h4>${bars(bySvc, (r) => `${r.n}× · ${money(r.c)}`)}
         <h4>Dias mais cheios</h4>${bars(wdRows)}
         <h4>Horários mais procurados</h4>${bars(hourRows)}
         ${byStaff.length > 1 ? `<h4>Quem atendeu</h4>${bars(byStaff, (r) => `${r.n} · ${money(r.c)}`)}` : ''}`
         : '<p class="muted">Nenhum atendimento neste mês.</p>'}
       ${comRows.length ? `<h4>Comissões</h4><div class="com-list">${comRows.map((r) => `<div class="com-row"><span><b>${esc(r.name)}</b><small>${r.n} atendimento${r.n === 1 ? '' : 's'} · ${esc(money(r.c))} × ${String(r.pct).replace('.', ',')}%</small></span><b>${esc(money(Math.round((r.c * r.pct) / 100)))}</b></div>`).join('')}
-        ${comRows.length > 1 ? `<div class="com-row total"><span><b>Total de comissões</b></span><b>${esc(money(comTotal))}</b></div>` : ''}</div>` : ''}
+        ${comRows.length > 1 ? `<div class="com-row total"><span><b>Total de comissões</b></span><b>${esc(money(comTotal))}</b></div>` : ''}</div><p><button type="button" class="link-btn" id="repCom">Ver o que já paguei e o que falta</button></p>` : ''}
       ${recRows.length ? `<h4>Recebido no mês · ${esc(money(recTotal))}</h4>${bars(recRows, (r) => money(r.n))}${vendidos.length ? `<p class="hint">Inclui ${vendidos.length === 1 ? '1 pacote vendido' : `${vendidos.length} pacotes vendidos`} (${esc(money(vendidos.reduce((s, x) => s + x.paid_cents, 0)))}). No faturamento, cada sessão conta quando é feita.</p>` : ''}` : ''}
       ${originRows.length ? `<h4>De onde vieram os agendamentos</h4>${bars(originRows)}` : ''}
       <p class="hint">Conta como atendimento o que foi marcado como "Atendimento feito" ou confirmado com horário que já passou. Faltas e cancelados ficam fora do faturamento. Quando você registra o pagamento, vale o valor recebido.${comRows.length ? ' A comissão é calculada sobre esse valor.' : ''}</p>`;
-    const form = sheet('Relatório do mês', body + (inMonth.length ? '<button type="button" class="btn ghost block" id="repCsv">Baixar planilha do mês</button>' : ''));
+    const form = sheet('Relatório do mês', body + (inMonth.length ? '<button type="button" class="btn ghost block" id="repCsv">Baixar planilha do mês</button>' : '') + '<button type="button" class="btn ghost block" id="repConta">Planilha para o contador</button>');
+    $('#repYear', form).onclick = (e) => busy(e.currentTarget, () => openYear(ym.slice(0, 4)));
+    $('#repConta', form).onclick = (e) => busy(e.currentTarget, () => accountantCsv(ym, ym));
     $$('[data-ym]', form).forEach((b) => { b.onclick = () => { b.disabled = true; openReport(b.dataset.ym).catch(fatal); }; });
+    $('#repCom', form)?.addEventListener('click', () => openPayouts(ym).catch(fatal));
     $('#repExp', form)?.addEventListener('click', () => openExpenses(ym).catch(fatal));
     // Planilha (abre no Excel e no Google Planilhas): um atendimento por linha
     $('#repCsv', form)?.addEventListener('click', () => {
       saveCsv(`entre-${ym}.csv`, [BOOK_COLS, ...[...inMonth].sort((a, b) => a.starts_at.localeCompare(b.starts_at)).map(bookCells)]).catch(fatal);
     });
+  }
+
+  // ---------- O ano inteiro (24/12): os 12 meses lado a lado, e a planilha do contador.
+  const spanIso = (a, b) => [dayStartIso(a + '-01'), dayStartIso(ymAdd(b, 1) + '-01')];
+  async function openYear(ano) {
+    const cur = ymOf(today()), [from, to] = spanIso(`${ano}-01`, `${ano}-12`), meses = Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, '0')}`).filter((m) => m <= cur);
+    const [bk, vendas, gs] = await Promise.all([
+      allRows(() => sb.from('bookings').select('starts_at, ends_at, status, price_cents, paid_cents, paid_at, deposit_cents, package_id, part1_at, staff_id').eq('business_id', S.biz.id).in('status', ['done', 'confirmed']).gte('starts_at', from).lt('starts_at', to).order('id')),
+      soldItems(from, to),
+      allRows(() => sb.from('expenses').select('id, day, what, cents, monthly, until').eq('business_id', S.biz.id).lt('day', `${Number(ano) + 1}-01-01`).order('day').order('id')),
+    ]);
+    const mesDe = (iso) => ymOf(partsOf(iso).date), feitos = must(bk).filter((b) => attended(b));
+    const l = meses.map((m) => {
+      const A = feitos.filter((b) => mesDe(b.starts_at) === m), rev = A.reduce((s, b) => s + charged(b), 0), prod = soProdutos(vendas.filter((v) => mesDe(v.at) === m)), com = commissionOf(A), gasto = gs.error ? 0 : sumCents(expensesIn(gs.data, m));
+      return { m, n: A.length, rev, prod, com, gasto };
+    }).map((x) => ({ ...x, sobrou: x.rev + x.prod - x.com - x.gasto, vazio: !x.n && !x.prod && !x.gasto }));
+    const cheios = l.filter((x) => !x.vazio), fechados = cheios.filter((x) => x.m !== cur && x.n), soma = (k) => l.reduce((s, x) => s + x[k], 0), melhor = cheios.filter((x) => x.rev).sort((a, b) => b.rev - a.rev)[0], max = Math.max(1, ...l.map((x) => x.rev));
+    const nome = (m) => MONTHS[Number(m.slice(5, 7)) - 1], cap = (t) => t[0].toUpperCase() + t.slice(1);
+    const form = sheet('O ano inteiro', `<div class="rep-nav"><button type="button" class="icon-btn" data-ano="${Number(ano) - 1}" aria-label="Ano anterior">‹</button><b>${ano}</b>
+        <button type="button" class="icon-btn" data-ano="${Number(ano) + 1}" aria-label="Próximo ano" ${ano >= cur.slice(0, 4) ? 'disabled style="visibility:hidden"' : ''}>›</button></div>
+      <div class="rep-tiles"><div class="big"><small>Faturamento${ano === cur.slice(0, 4) ? ' até agora' : ''}</small><b>${esc(money(soma('rev')))}</b><small>${soma('n')} atendimento${soma('n') === 1 ? '' : 's'}</small></div>
+        <div><b>${esc(money(fechados.length ? Math.round(fechados.reduce((s, x) => s + x.rev, 0) / fechados.length / 100) * 100 : 0))}</b><small>média por mês${ano === cur.slice(0, 4) ? ' já fechado' : ''}</small></div>
+        <div><b>${melhor ? esc(cap(nome(melhor.m))) : '—'}</b><small>melhor mês</small></div></div>
+      ${cheios.length ? `<h4>Mês a mês</h4><div class="year">${[...l].reverse().filter((x) => !x.vazio).map((x) => `<button type="button" class="year-row" data-mes="${x.m}"><span><b>${esc(cap(nome(x.m)))}</b><b>${esc(money(x.rev))}</b></span><i style="--w:${Math.round((x.rev / max) * 100)}%"></i>
+        <small>${x.n} atendimento${x.n === 1 ? '' : 's'}${x.m === cur ? ' até agora' : ''} · sobrou <b class="${x.sobrou < 0 ? 'neg' : 'pos'}">${esc(signed(x.sobrou))}</b></small></button>`).join('')}</div>
+      <h4>Quanto sobrou no ano</h4>${leftRows(soma('rev'), soma('com'), soma('gasto'), soma('prod'))}` : '<p class="muted">Nada neste ano.</p>'}
+      <button type="button" class="btn ghost block" id="anoConta">Planilha para o contador</button>
+      <p class="hint">A comissão usa a porcentagem de hoje. Toque num mês para ver o relatório dele.${gs.error ? ' Não consegui ler os gastos agora.' : ''}</p>`);
+    $$('[data-ano]', form).forEach((b) => { b.onclick = () => { b.disabled = true; openYear(b.dataset.ano).catch(fatal); }; });
+    $$('[data-mes]', form).forEach((b) => { b.onclick = () => { b.disabled = true; openReport(b.dataset.mes).catch(fatal); }; });
+    $('#anoConta', form).onclick = (e) => busy(e.currentTarget, () => accountantCsv(`${ano}-01`, `${ano}-12`));
+  }
+  /** Tudo o que entrou e saiu, pelo dia do pagamento. Sem o nome dos clientes: o contador não precisa dele. Falhou uma parte, não sai planilha pela metade. */
+  async function accountantCsv(a, b) {
+    const [from, to] = spanIso(a, b), t = today(), pedaco = (q) => q.then(must);
+    const [pg, pac, av, gs, com] = await Promise.all([
+      received(from, to, 'id, paid_cents, paid_method, paid_at, part1_cents, part1_method, part1_at, service_id, service_label'),
+      pedaco(allRows(() => sb.from('packages').select('id, name, price_cents, paid_method, sold_at').eq('business_id', S.biz.id).gte('sold_at', from).lt('sold_at', to).order('sold_at').order('id'))),
+      pedaco(allRows(() => sb.from('sales').select('id, kind, what, cents, method, staff_id, at').eq('business_id', S.biz.id).gte('at', from).lt('at', to).order('at').order('id'))),
+      pedaco(allRows(() => sb.from('expenses').select('id, day, what, cents, monthly, until').eq('business_id', S.biz.id).lt('day', ymAdd(b, 1) + '-01').order('day').order('id'))),
+      pedaco(allRows(() => sb.from('commission_payments').select('id, staff_id, cents, method, paid_on').eq('business_id', S.biz.id).gte('paid_on', a + '-01').lt('paid_on', ymAdd(b, 1) + '-01').order('paid_on').order('id'))),
+    ]);
+    const dia = (iso) => partsOf(iso).date, l = [
+      ...pg.filter((x) => x.paid_cents).map((x) => [dia(x.em), x.parte === 'sinal' ? 'Sinal' : 'Atendimento', bkSvc(x), x.paid_method, x.paid_cents, 0]),
+      ...pac.filter((x) => x.price_cents > 0).map((x) => [dia(x.sold_at), 'Pacote', x.name, x.paid_method, x.price_cents, 0]),
+      ...av.map((x) => [dia(x.at), x.kind === 'gorjeta' ? 'Gorjeta (da equipe)' : 'Produto', x.kind === 'gorjeta' ? staffName(x.staff_id) : x.what, x.method, x.cents, 0]),
+      ...com.map((x) => [x.paid_on, 'Comissão paga', staffName(x.staff_id), x.method, 0, x.cents]),
+    ];
+    for (let m = a; m <= b; m = ymAdd(m, 1)) for (const x of expensesIn(gs, m)) { const fim = addDays(ymAdd(m, 1) + '-01', -1), d = `${m}-${x.day.slice(8)}`, em = d < fim ? d : fim; if (em <= t) l.push([em, 'Gasto', x.what, '', 0, x.cents]); }
+    if (!l.length) return toast('Nada entrou nem saiu nesse período.', 'warn');
+    l.sort((x, y) => x[0].localeCompare(y[0]));
+    const soma = (i) => l.reduce((s, x) => s + x[i], 0);
+    await saveCsv(`entre-contador-${a === b ? a : a.slice(0, 4)}.csv`, [['Data', 'Tipo', 'Descrição', 'Forma', 'Entrou', 'Saiu'], ...l.map(([d, tipo, oq, forma, e, s]) => [dmy(d), tipo, oq, PAY[forma] || '', e ? centsIn(e) : '', s ? centsIn(s) : '']), [], ['Total', '', '', '', centsIn(soma(4)), centsIn(soma(5))]]);
   }
 
   // ---------- Planilhas (abrem no Excel e no Google Planilhas)
@@ -3453,7 +3786,7 @@
   async function downloadClients() {
     const id = S.biz.id, now = new Date();
     const [cl, bk] = await Promise.all([
-      allRows(() => sb.from('clients').select('id, name, phone, username, notes, birthday, created_at').eq('business_id', id).order('name').order('id')),
+      allRows(() => sb.from('clients').select('id, name, phone, username, notes, birthday, booking_rule, created_at').eq('business_id', id).order('name').order('id')),
       allRows(() => sb.from('bookings').select('client_id, starts_at, status').eq('business_id', id).not('client_id', 'is', null).in('status', ['pending', 'confirmed', 'done', 'noshow']).order('starts_at').order('id')),
     ]);
     const info = new Map();
@@ -3474,6 +3807,42 @@
   }
 
   // ------------------------------------------------------------------ Agenda
+  // ---------- Folha do dia (24/12): a agenda no papel, ou em texto para mandar à equipe. Sem valores.
+  /** Uma lista por pessoa. quem = só uma delas ('' = todas). Bloqueio do negócio todo entra em todas. */
+  function dayGroups(list, quem = '') {
+    const l = [...list].filter((b) => b.status !== 'cancelled').sort((a, b) => a.starts_at.localeCompare(b.starts_at)), de = (id) => l.filter((b) => b.staff_id === id || (b.status === 'block' && !b.staff_id));
+    const g = S.staff.filter((p) => (quem ? p.id === quem : l.some((b) => b.staff_id === p.id))).map((p) => ({ nome: p.name, rows: de(p.id) })), soltos = quem ? [] : l.filter((b) => !b.staff_id && (b.status !== 'block' || !g.length));
+    return soltos.length ? [...g, { nome: g.length ? 'Sem profissional' : S.biz.name, rows: soltos }] : g;
+  }
+  const dayLine = (b, tel) => {
+    const [ini, fim] = [partsOf(b.starts_at).time, partsOf(b.ends_at).time], sit = { pending: 'a confirmar', noshow: 'faltou' }[b.status];
+    if (b.status === 'block') { const h = blockHours(b); return { hora: h?.[1] === 'todo' ? 'Dia todo' : `${ini}–${fim}`, nome: b.note || 'Bloqueado', oque: '', obs: '', livre: true }; }
+    return { hora: `${ini}–${fim}`, nome: [bookingName(b), sit && `(${sit})`].filter(Boolean).join(' '), oque: bkSvc(b), obs: b.note || '', tel: tel && b.clients?.phone ? phoneText(b.clients.phone) : '' };
+  };
+  function openDaySheet(d, list) {
+    const pessoas = S.staff.filter((p) => p.active || list.some((b) => b.staff_id === p.id)), titulo = `${WD[weekdayOf(d)]}, ${dmy(d)}`;
+    const form = sheet('Folha do dia', `<p><b>${esc(titulo)}</b></p>
+      ${pessoas.length > 1 ? `<label>De quem<select name="quem"><option value="">Todo mundo</option>${pessoas.map((p) => `<option value="${p.id}" ${p.id === agStaff() ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+      <label class="switch"><input type="checkbox" name="tel"><span>Mostrar o telefone</span></label>
+      <div class="stack"><button type="button" class="btn primary block" id="fdPrint">Imprimir</button><button type="button" class="btn ghost block" id="fdText">Mandar como texto</button></div>
+      <p class="hint">Vai sem os valores. Se a impressão não abrir no seu celular, mande como texto.</p>`);
+    const grupos = () => dayGroups(list, form.elements.quem?.value || '').map((g) => ({ ...g, rows: g.rows.map((b) => dayLine(b, form.tel.checked)) }));
+    $('#fdPrint', form).onclick = () => {
+      const g = grupos(); $('#folha')?.remove(); const f = document.createElement('div'); f.id = 'folha'; document.body.append(f); document.body.classList.add('tem-folha');
+      f.innerHTML = g.length ? g.map((x) => `<section><header><b>${esc(S.biz.name)}</b><span>${esc(titulo)}</span></header><h1>${esc(x.nome)}</h1>
+        <table><thead><tr><th>Hora</th><th>Nome</th><th>Serviço</th><th>Observação</th></tr></thead><tbody>${x.rows.map((r) => `<tr class="${r.livre ? 'off' : ''}"><td>${esc(r.hora)}</td><td>${esc(r.nome)}${r.tel ? `<br><small>${esc(r.tel)}</small>` : ''}</td><td>${esc(r.oque)}</td><td>${esc(r.obs)}</td></tr>`).join('')}
+        ${'<tr class="blank"><td></td><td></td><td></td><td></td></tr>'.repeat(4)}</tbody></table></section>`).join('') : `<section><header><b>${esc(S.biz.name)}</b><span>${esc(titulo)}</span></header><p>Nada marcado neste dia.</p></section>`;
+      closeSheet(); // a janela aberta sairia na folha
+      // Some no primeiro toque depois de imprimir. O aviso "afterprint" não serve: no iPhone ele chega antes de a folha ser desenhada.
+      setTimeout(() => { window.print(); setTimeout(() => document.addEventListener('pointerdown', () => { f.remove(); document.body.classList.remove('tem-folha'); }, { once: true, capture: true }), 300); }, 100);
+    };
+    $('#fdText', form).onclick = async () => {
+      const g = grupos(), txt = `*${S.biz.name}* · ${titulo}\n\n${g.length ? g.map((x) => `*${x.nome}*\n${x.rows.map((r) => `${r.hora} ${[r.nome, r.oque, r.tel, r.obs].filter(Boolean).join(' · ')}`).join('\n')}`).join('\n\n') : 'Nada marcado neste dia.'}`;
+      if (navigator.share) { try { await navigator.share({ text: txt }); } catch (e) { if (e.name !== 'AbortError') toast('Não consegui abrir. Tente de novo.', 'bad'); } return; }
+      window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener');
+    };
+  }
+
   VIEWS.agenda = async (opts = {}) => {
     const d = S.day || today();
     const start = addDays(d, -weekdayOf(d)); // domingo da semana
@@ -3483,7 +3852,7 @@
         .gte('starts_at', dayStartIso(start)).lt('starts_at', dayStartIso(end)).neq('status', 'cancelled').order('starts_at'),
       sb.from('waitlist').select('id', { count: 'exact', head: true }).eq('business_id', S.biz.id).eq('status', 'waiting'),
     ]);
-    const rows = must(bkRes);
+    const so = agStaff(), rows = soDe(must(bkRes), so);
     const waitN = waitRes.error ? 0 : waitRes.count || 0;
     await loadInsights().catch(() => null); // para mostrar "pode faltar" nos horários
     const byDay = {};
@@ -3491,22 +3860,23 @@
     const t = today();
     const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
     const list = byDay[d] || [];
-    const open = S.hours.filter((h) => h.weekday === weekdayOf(d)).sort((a, b) => a.opens.localeCompare(b.opens));
+    const open = hoursOn(d);
     const m = Number(d.slice(5, 7)) - 1;
     const multi = S.staff.filter((p) => p.active).length > 1;
     const aview = store.get('agendaView') === 'grade' ? 'grade' : 'lista';
     const nAt = list.filter((b) => b.status !== 'block').length;
     // Folga, feriado ou férias de todo mundo: o dia aparece fechado, com o motivo.
     const folga = (x) => (byDay[x] || []).find((b) => b.status === 'block' && !b.staff_id && blockHours(b)?.[1] === 'todo');
+    const espec = specialOf(d) ? 'horário especial · ' : '';
     const dayTxt = folga(d) ? `fechado · ${folga(d).note || 'bloqueado'}${nAt ? ` · ${nAt} atendimento${nAt > 1 ? 's' : ''}` : ''}` : open.length
-      ? `${open.map((h) => `${h.opens.slice(0, 5)}–${h.closes.slice(0, 5)}`).join(' e ')} · ${nAt ? `${nAt} atendimento${nAt > 1 ? 's' : ''}` : 'livre'}`
+      ? `${espec}${open.map((h) => `${h.opens.slice(0, 5)}–${h.closes.slice(0, 5)}`).join(' e ')} · ${nAt ? `${nAt} atendimento${nAt > 1 ? 's' : ''}` : 'livre'}`
       : `fechado${nAt ? ` · ${nAt} atendimento${nAt > 1 ? 's' : ''}` : ''}`;
     const chev = '<svg class="go-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
 
     if (stale(opts)) return;
     const weekHtml = `<div class="week">${days.map((x) => {
         const n = (byDay[x] || []).filter((b) => b.status !== 'block').length;
-        const closed = !S.hours.some((h) => h.weekday === weekdayOf(x)) || !!folga(x);
+        const closed = !hoursOn(x).length || !!folga(x);
         return `<button type="button" data-day="${x}" class="${x === d ? 'sel' : ''} ${x === t ? 'today' : ''} ${closed ? 'closed' : ''}">
           <small>${WDS[weekdayOf(x)]}</small><b>${x.slice(8, 10)}</b><i>${n ? n : ''}</i></button>`;
       }).join('')}</div>`;
@@ -3517,11 +3887,11 @@
     $('#view').innerHTML = `${hero({ title: 'Agenda', kicker: `${MONTHS[m]} ${d.slice(0, 4)}`, art: ART.agenda, top: navHtml, bottom: weekHtml })}
       <div class="paper">
       <div class="day-head"><h3 class="sec-title">${esc(WD[weekdayOf(d)])}, ${d.slice(8, 10)}/${d.slice(5, 7)}</h3><p>${esc(dayTxt)}</p></div>
-      ${multi && list.some((b) => b.status !== 'block') ? staffLegend() : ''}
+      ${multi ? staffLegend() : ''}
       ${multi && open.length ? `<div class="seg ag-view-seg" role="group" aria-label="Como ver o dia"><button type="button" data-aview="lista" class="${aview === 'lista' ? 'sel' : ''}">Lista</button><button type="button" data-aview="grade" class="${aview === 'grade' ? 'sel' : ''}">Por pessoa</button></div>` : ''}
       <section class="card">
         ${multi && open.length && aview === 'grade' ? dayGrid(d, list, open)
-          : list.length ? `<div class="list">${list.map((b) => bookingRow(b)).join('')}</div>` : `<p class="muted">${open.length ? 'Nenhum horário marcado neste dia.' : 'Fechado neste dia.'}</p>`}
+          : list.length ? `<div class="list">${list.map((b) => bookingRow(b)).join('')}</div>` : `<p class="muted">${open.length ? (so ? `Nada marcado ${so === S.eu?.staff_id ? 'para você' : `com ${esc(staffName(so))}`} neste dia.` : 'Nenhum horário marcado neste dia.') : 'Fechado neste dia.'}</p>`}
       </section>
       <h3 class="sec-title">Ver mais</h3>
       <section class="card more-list">
@@ -3530,6 +3900,12 @@
           ${waitN ? `<span class="more-count">${waitN}</span>` : ''}${chev}</button>
         <button type="button" class="more-row" id="newBlock"><span class="more-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
           <span class="grow"><b>Bloquear horário</b><small>Folga, feriado, férias ou almoço</small></span>${chev}</button>
+        ${isOwner() ? `<button type="button" class="more-row" id="newSpecial"><span class="more-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M12 12.5v5M9.5 15h5"/></svg></span>
+          <span class="grow"><b>Abrir num dia especial</b><small>Domingo de dezembro, ou horário maior só num dia</small></span>${chev}</button>` : ''}
+        <button type="button" class="more-row" id="daySheet"><span class="more-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5"/><path d="M7 17H4V9a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v8h-3"/><path d="M7 14h10v7H7z"/></svg></span>
+          <span class="grow"><b>Folha do dia</b><small>Imprimir a agenda ou mandar para a equipe</small></span>${chev}</button>
+        <button type="button" class="more-row" id="newSale"><span class="more-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 11.5a1.5 1.5 0 0 1-1.5 1.5H7.7a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg></span>
+          <span class="grow"><b>Venda avulsa</b><small>Produto ou gorjeta, sem marcar horário</small></span>${chev}</button>
       </section>
       </div>
       <div class="fab-row"><button type="button" class="btn primary" id="newBk">+ Marcar</button></div>`;
@@ -3541,6 +3917,10 @@
     $('#todayBtn')?.addEventListener('click', () => { S.day = t; go('agenda', { quiet: true }); });
     $('#newBk').onclick = () => newBooking(d);
     $('#newBlock').onclick = () => newBlock(d);
+    $('#daySheet').onclick = () => openDaySheet(d, must(bkRes).filter((b) => partsOf(b.starts_at).date === d));
+    $('#newSpecial')?.addEventListener('click', () => openSpecial(d));
+    $('#newSale').onclick = () => newSale(today()).catch(fatal);
+    $$('[data-ag-staff]', v).forEach((b) => { b.onclick = () => { S.agStaff = b.dataset.agStaff; go('agenda', { quiet: true, keepScroll: true }); }; });
     $$('[data-aview]', v).forEach((b) => { b.onclick = () => { store.set('agendaView', b.dataset.aview); go('agenda', { quiet: true, keepScroll: true }); }; });
     // Grade: toque num espaço vazio abre "Marcar horário" já com a pessoa e a hora
     $$('[data-gstaff]', v).forEach((col) => {
@@ -3559,7 +3939,7 @@
   /** Dia em colunas, uma por pessoa (como nas agendas grandes). Toque num espaço vazio = marcar ali. */
   const GRID_PX = 1.15; // pixels por minuto
   function dayGrid(d, list, open) {
-    const staff = S.staff.filter((p) => p.active);
+    const so = agStaff(), staff = S.staff.filter((p) => p.active && (!so || p.id === so));
     let t0 = Math.min(...open.map((h) => minOf(h.opens.slice(0, 5)))), t1 = Math.max(...open.map((h) => minOf(h.closes.slice(0, 5))));
     const span = (b) => { const s = minOf(partsOf(b.starts_at).time); const e = partsOf(b.ends_at).date > d ? 1440 : minOf(partsOf(b.ends_at).time); return [s, Math.max(e, s + 10)]; };
     list.forEach((b) => { if (b.status === 'block') return; const [s, e] = span(b); t0 = Math.min(t0, s); t1 = Math.max(t1, e); }); // bloqueio não estica o dia
@@ -3593,8 +3973,14 @@
   }
 
   async function busyOn(date, menos = '') { // menos = horário que está sendo mudado: ele não ocupa o próprio lugar
-    return must(await sb.from('bookings').select('id, staff_id, starts_at, ends_at').eq('business_id', S.biz.id)
+    return must(await sb.from('bookings').select('id, staff_id, starts_at, ends_at, buffer_min').eq('business_id', S.biz.id)
       .in('status', ['pending', 'confirmed', 'block']).lt('starts_at', dayStartIso(addDays(date, 1))).gt('ends_at', dayStartIso(date))).filter((x) => x.id !== menos).concat(offHours(S.staff, date, tz())); // fora do turno da pessoa = ocupado
+  }
+  /** Um dia de um horário que se repete: essa pessoa atende nessa hora? A mesma conta das vagas (turno, dia especial, folga e intervalo). Encaixe: só não pode bater com outro horário nem cair com o negócio fechado. */
+  async function fits(d, time, dur, buf, staffId, encaixe, menos = '') {
+    const busy = (await busyOn(d, menos)).filter((x) => !encaixe || x.id).map((x) => (encaixe ? { ...x, buffer_min: 0 } : x));
+    const hours = hoursOn(d).filter((h) => h.opens.slice(0, 5) <= time && time < h.closes.slice(0, 5)).map((h) => ({ opens: time, closes: h.closes }));
+    return !!freeSlots({ date: d, tz: tz(), durationMin: dur, bufferMin: encaixe ? 0 : buf || 0, slotMinutes: 1440, hours, busy, staffIds: [staffId], now: new Date() }).length;
   }
   const staffFor = (serviceId) => S.links.filter((l) => l.service_id === serviceId).map((l) => l.staff_id).filter((sid) => S.staff.some((p) => p.id === sid && p.active));
 
@@ -3606,10 +3992,16 @@
     const label = list.map((s) => s.name).join(' + ').slice(0, 200), ids = list.map((s) => s.id);
     return {
       id: ids[0], ids, name: label, more: { extra_service_ids: ids.slice(1), service_label: label },
-      duration_min: list.reduce((a, s) => a + s.duration_min, 0),
+      duration_min: list.reduce((a, s) => a + s.duration_min, 0), buffer_min: Math.max(...list.map((s) => s.buffer_min || 0)),
       price_cents: list.every((s) => s.price_cents != null) ? list.reduce((a, s) => a + s.price_cents, 0) : null, // um "sob avaliação" deixa o total sob avaliação
     };
   }
+  /** O mesmo serviço (ou vários juntos) com o preço e o tempo dessa pessoa (24/12). Sem valor próprio, vale o do serviço. */
+  function svcWith(svc, sid) {
+    const l = (svc.ids || [svc.id]).map((id) => { const s = S.services.find((x) => x.id === id) || {}, k = S.links.find((x) => x.service_id === id && x.staff_id === sid); return { d: k?.duration_min ?? s.duration_min, p: k?.price_cents ?? s.price_cents ?? null }; });
+    return { ...svc, duration_min: l.reduce((a, x) => a + x.d, 0), price_cents: l.every((x) => x.p != null) ? l.reduce((a, x) => a + x.p, 0) : null };
+  }
+  const durMap = (svc, ids) => Object.fromEntries(ids.map((id) => [id, svcWith(svc, id).duration_min]));
   const staffForAll = (ids) => ids.map(staffFor).reduce((a, x) => a.filter((id) => x.includes(id)));
 
   /** Os selects de serviço de "Marcar horário" e "Mudar serviço": o primeiro, mais os que o dono juntar. */
@@ -3649,7 +4041,7 @@
       const svc = chosen(), t = Number(f.get('min')), bruto = String(f.get('valor') || '').trim(), valor = parseMoney(bruto);
       if (!Number.isInteger(t) || t < 5 || t > 600) throw new Error('O tempo precisa ser de 5 a 600 minutos.');
       if (bruto && valor == null) throw new Error('Confira o valor, por exemplo 80 ou 80,50.');
-      const muda = { service_id: svc.id, extra_service_ids: svc.ids.slice(1), service_label: svc.more.service_label || null, price_cents: valor };
+      const muda = { service_id: svc.id, extra_service_ids: svc.ids.slice(1), service_label: svc.more.service_label || null, price_cents: valor, buffer_min: svc.buffer_min || 0 };
       if (b.package_id && (svc.id !== b.service_id || svc.ids.length > 1)) muda.package_id = null; // outro serviço: a sessão volta para o pacote
       if (futuro) muda.ends_at = new Date(new Date(b.starts_at).getTime() + t * MIN).toISOString(); // atendimento que já passou não muda de tamanho
       const r = await sb.from('bookings').update(muda).eq('id', b.id).eq('starts_at', b.starts_at).eq('status', b.status).select('id');
@@ -3662,20 +4054,20 @@
       const svc = chosen(), n = b.staff_id && !staffForAll(svc.ids).includes(b.staff_id) ? `${staffName(b.staff_id)} não está na lista de quem faz ${svc.ids.length > 1 ? 'todos esses serviços' : 'esse serviço'}. Confira em Ajustes › Serviços.` : '';
       $('#edInfo', form).hidden = !n; $('#edInfo', form).textContent = n;
     };
-    const chosen = bindSvcPick(form, act, () => { const svc = chosen(); form.elements.min.value = svc.duration_min; form.elements.valor.value = centsIn(svc.price_cents); info(); }, meus.slice(1));
+    const chosen = bindSvcPick(form, act, () => { const svc = svcWith(chosen(), b.staff_id); form.elements.min.value = svc.duration_min; form.elements.valor.value = centsIn(svc.price_cents); info(); }, meus.slice(1));
     form.elements.min.closest('label').hidden = !futuro;
   }
 
   // ---------- "Quando tem vaga?" (22/12): antes o dono abria dia por dia para responder quem liga.
   const VAGA_DIAS = 30;
   /** Próximos dias com vaga a partir de `from`: [{ date, times }]. Uma consulta só para o período. menos = horários que não contam como ocupados. */
-  async function nextFree({ ids, dur, from, max = 5, menos = [] }) {
+  async function nextFree({ ids, dur, durs = null, buf = 0, from, max = 5, menos = [] }) {
     if (!ids.length) return [];
     const ate = addDays(from, VAGA_DIAS), rows = (await bookedBetween(from, ate)).filter((b) => !menos.includes(b.id)), out = [];
     for (let d = from; d <= ate && out.length < max; d = addDays(d, 1)) {
       const ini = new Date(dayStartIso(d)).getTime(), fim = new Date(dayStartIso(addDays(d, 1))).getTime();
       const busy = rows.filter((b) => new Date(b.starts_at) < fim && new Date(b.ends_at) > ini).concat(offHours(S.staff, d, tz()));
-      const l = freeSlots({ date: d, tz: tz(), durationMin: dur, slotMinutes: S.biz.slot_minutes, hours: S.hours.filter((h) => h.weekday === weekdayOf(d)), busy, staffIds: ids, now: new Date() }).map((s) => s.time);
+      const l = freeSlots({ date: d, tz: tz(), durationMin: dur, durations: durs, bufferMin: buf, slotMinutes: S.biz.slot_minutes, hours: hoursOn(d), busy, staffIds: ids, now: new Date() }).map((s) => s.time);
       if (l.length) out.push({ date: d, times: spread(l, 3) });
     }
     return out;
@@ -3722,7 +4114,7 @@
       <label>WhatsApp (opcional)<input name="phone" inputmode="tel" placeholder="(11) 91234-5678" value="${esc(pre.phone ? phoneText(pre.phone) : '')}"></label>
       <label class="switch" id="tellNew" hidden><input type="checkbox" name="avisar" ${pre.waitId || store.get('avisarNovo') === '1' ? 'checked' : ''}><span>Avisar a pessoa no WhatsApp</span></label>
       <label>Observação (opcional)<input name="note" maxlength="200"></label>`, { submitText: 'Marcar', onSubmit: async (f) => {
-      const svc = chosen();
+      let svc = chosen();
       const chosenStaff = f.get('staff') || null;
       const day = String(f.get('date'));
       let time, staffId;
@@ -3738,6 +4130,7 @@
         time = slot.time;
         staffId = chosenStaff || slot.staffIds[0];
       }
+      svc = svcWith(svc, staffId); // o preço e o tempo de quem vai atender
       const starts = localToUtc(day, time, tz());
       const ends = new Date(starts.getTime() + svc.duration_min * MIN);
       const name = String(f.get('name')).trim();
@@ -3747,29 +4140,28 @@
       const novo = must(await sb.from('bookings').insert({
         business_id: S.biz.id, client_id: clientId, service_id: svc.id, staff_id: staffId,
         starts_at: starts.toISOString(), ends_at: ends.toISOString(), status: 'confirmed',
-        client_name: name, price_cents: svc.price_cents, note: String(f.get('note') || '').trim(), created_by: 'owner', ...svc.more,
+        client_name: name, price_cents: svc.price_cents, note: String(f.get('note') || '').trim(), created_by: 'owner', buffer_min: svc.buffer_min || 0, ...svc.more,
       }).select('id, starts_at, ends_at, client_id, client_name, service_id, service_label').single());
       if (pre.waitId) await sb.from('waitlist').update({ status: 'done' }).eq('id', pre.waitId); // saiu da lista de espera
+      tellTeam(novo.id, 'novo');
       S.ins = null;
       // Horário fixo: repete no mesmo dia da semana e hora, pulando as datas que já estão ocupadas.
       const every = Number(f.get('repeat')) || 0;
       if (every) {
         const times = Math.min(12, Math.max(2, Number(f.get('times')) || 4));
-        const made = [day], skipped = [];
+        const made = [day], skipped = [], falhou = [];
         for (let k = 1; k < times; k++) {
           const d = addDays(day, every * k);
           const s = localToUtc(d, time, tz()), e = new Date(s.getTime() + svc.duration_min * MIN);
-          const clash = (await busyOn(d)).some((x) => x.id && (x.staff_id === staffId || x.staff_id == null) && new Date(x.starts_at) < e && new Date(x.ends_at) > s);
-          const open = S.hours.some((h) => h.weekday === weekdayOf(d) && h.opens.slice(0, 5) <= time && localParts(e, tz()).time <= h.closes.slice(0, 5));
-          if (clash || !open) { skipped.push(d); continue; }
+          if (!(await fits(d, time, svc.duration_min, svc.buffer_min, staffId, f.get('slot') === 'outro'))) { skipped.push(d); continue; }
           const r = await sb.from('bookings').insert({
             business_id: S.biz.id, client_id: clientId, service_id: svc.id, staff_id: staffId,
             starts_at: s.toISOString(), ends_at: e.toISOString(), status: 'confirmed',
-            client_name: name, price_cents: svc.price_cents, note: String(f.get('note') || '').trim(), created_by: 'owner', ...svc.more,
+            client_name: name, price_cents: svc.price_cents, note: String(f.get('note') || '').trim(), created_by: 'owner', buffer_min: svc.buffer_min || 0, ...svc.more,
           });
-          if (r.error) skipped.push(d); else made.push(d);
+          if (r.error) (r.error.code === '23P01' ? skipped : falhou).push(d); else made.push(d); // só 23P01 é "ocupado"; o resto é internet ou banco
         }
-        toast(`Marcado ${made.length} vezes ✅${skipped.length ? ` · ficaram de fora (ocupado ou fechado): ${skipped.map(dayLabel).join(', ')}` : ''}`, skipped.length ? 'warn' : 'ok');
+        toast(`Marcado ${made.length} ${made.length === 1 ? 'vez' : 'vezes'} ✅${skipped.length ? ` · ficaram de fora (ocupado ou fechado): ${skipped.map(dayLabel).join(', ')}` : ''}${falhou.length ? ` · não consegui salvar, marque de novo: ${falhou.map(dayLabel).join(', ')}` : ''}`, skipped.length || falhou.length ? 'warn' : 'ok');
         S.day = day;
         go('agenda', { quiet: true });
         return;
@@ -3792,12 +4184,13 @@
       const seq = ++fillSeq; // se a pessoa trocar de dia/serviço rápido, só a última consulta vale
       const svc = chosen(), many = svc.ids.length > 1;
       const ids = staffForAll(svc.ids);
-      $('#svcTotal', form).hidden = !many;
-      $('#svcTotal', form).textContent = many ? `Junto: ${svc.duration_min} min · ${brl(svc.price_cents)}` : '';
       const prevStaff = form.staff.value || form._preStaff;
       form._preStaff = null;
-      form.staff.innerHTML = `<option value="">Qualquer pessoa disponível</option>` + ids.map((sid) => `<option value="${sid}">${esc(staffName(sid))}</option>`).join('');
+      const conta = (id) => { const x = svcWith(svc, id); return `${x.duration_min} min · ${brl(x.price_cents)}`; }, muda = ids.some((id) => conta(id) !== `${svc.duration_min} min · ${brl(svc.price_cents)}`); // alguém tem preço ou tempo próprio
+      form.staff.innerHTML = `<option value="">Qualquer pessoa disponível</option>` + ids.map((sid) => `<option value="${sid}">${esc(staffName(sid))}${muda ? ` · ${esc(conta(sid))}` : ''}</option>`).join('');
       if (ids.includes(prevStaff)) form.staff.value = prevStaff;
+      const tot = $('#svcTotal', form), com = form.staff.value; tot.hidden = !many && !muda;
+      tot.textContent = com ? `${many ? 'Junto, com' : 'Com'} ${staffName(com)}: ${conta(com)}` : muda ? 'O tempo e o preço mudam conforme quem atende.' : many ? `Junto: ${svc.duration_min} min · ${brl(svc.price_cents)}` : '';
       const day = form.date.value;
       const hint = $('#slotHint', form);
       if (!day) return;
@@ -3806,8 +4199,8 @@
       const busyRows = await busyOn(day);
       if (seq !== fillSeq) return;
       const slots = freeSlots({
-        date: day, tz: tz(), durationMin: svc.duration_min, slotMinutes: S.biz.slot_minutes,
-        hours: S.hours.filter((h) => h.weekday === weekdayOf(day)), busy: busyRows, staffIds, now: new Date(),
+        date: day, tz: tz(), durationMin: svc.duration_min, durations: durMap(svc, staffIds), bufferMin: svc.buffer_min, slotMinutes: S.biz.slot_minutes,
+        hours: hoursOn(day), busy: busyRows, staffIds, now: new Date(),
       });
       form._slots = slots;
       form.slot.innerHTML = slots.map((s) => `<option value="${s.time}">${s.time}${form.staff.value ? '' : ' · ' + esc(s.staffIds.map(staffName).join(', '))}</option>`).join('') + '<option value="outro">Outro horário (encaixe)…</option>';
@@ -3820,7 +4213,7 @@
       $('#vagas', form).hidden = !ids.length;
       if (!slots.length && ids.length) vagas.mostra().catch(fatal); else vagas.esconde(); // dia lotado: já mostra
     };
-    const vagas = bindVagas(form, () => { const svc = chosen(); return { ids: form.staff.value ? [form.staff.value] : staffForAll(svc.ids), dur: svc.duration_min }; },
+    const vagas = bindVagas(form, () => { const svc = chosen(), ids = form.staff.value ? [form.staff.value] : staffForAll(svc.ids); return { ids, dur: svc.duration_min, durs: durMap(svc, ids), buf: svc.buffer_min }; },
       (d, h) => { form.date.value = d; form._preTime = h; fill().catch(fatal); });
     form._preStaff = pre.staff_id || null;
     form._preTime = pre.time || null;
@@ -3846,7 +4239,7 @@
   /** Feriado nos próximos 10 dias, em dia que o negócio abriria, sem bloqueio e ainda sem resposta. Sem a pergunta, a secretária ofereceria o Natal. */
   async function holidaySoon() {
     const t = today(), fim = addDays(t, 10), ja = sentGet('feriados.' + S.biz.id);
-    const l = [...holidays(Number(t.slice(0, 4))), ...holidays(Number(fim.slice(0, 4)))].filter(([d], i, all) => d >= t && d <= fim && !ja.has(d) && S.hours.some((h) => h.weekday === weekdayOf(d)) && all.findIndex((x) => x[0] === d) === i);
+    const l = [...holidays(Number(t.slice(0, 4))), ...holidays(Number(fim.slice(0, 4)))].filter(([d], i, all) => d >= t && d <= fim && !ja.has(d) && hoursOn(d).length > 0 && !specialOf(d) && all.findIndex((x) => x[0] === d) === i);
     if (!l.length) return null;
     const blk = must(await sb.from('bookings').select('starts_at, ends_at').eq('business_id', S.biz.id).eq('status', 'block').is('staff_id', null).gte('ends_at', dayStartIso(addDays(l[0][0], 1))).lt('starts_at', dayStartIso(addDays(fim, 1))));
     const livre = l.find(([d]) => !blk.some((b) => b.starts_at && new Date(b.starts_at) <= new Date(dayStartIso(d)) && new Date(b.ends_at) >= new Date(dayStartIso(addDays(d, 1)))));
@@ -3859,14 +4252,14 @@
   const MAX_BLOCK_DAYS = 60;
   /** Horários já marcados entre dois dias (inclusive), de uma pessoa ou de todos. */
   const bookedBetween = async (from, to, staff) => must(await allRows(() => {
-    const q = sb.from('bookings').select('id, staff_id, starts_at, ends_at, status').eq('business_id', S.biz.id).in('status', ['pending', 'confirmed', 'block']).lt('starts_at', dayStartIso(addDays(to, 1))).gt('ends_at', dayStartIso(from)).order('id');
+    const q = sb.from('bookings').select('id, staff_id, starts_at, ends_at, buffer_min, status').eq('business_id', S.biz.id).in('status', ['pending', 'confirmed', 'block']).lt('starts_at', dayStartIso(addDays(to, 1))).gt('ends_at', dayStartIso(from)).order('id');
     return staff ? q.eq('staff_id', staff) : q;
   }));
   /** Uma linha por dia, de meia-noite a meia-noite: aparece em cada dia da agenda e dá para tirar um só. */
   async function blockDays(from, to, staff, note) {
     const taken = await bookedBetween(from, to, staff), rows = [];
     for (let d = from; d <= to; d = addDays(d, 1)) {
-      if (!S.hours.some((h) => h.weekday === weekdayOf(d))) continue; // já não abre
+      if (!hoursOn(d).length) continue; // já não abre
       const ini = new Date(dayStartIso(d)).getTime(), fim = new Date(dayStartIso(addDays(d, 1))).getTime();
       const meus = taken.filter((b) => (staff ? true : b.status === 'block' && !b.staff_id)).map((b) => [new Date(b.starts_at).getTime(), new Date(b.ends_at).getTime()]).filter(([s, e]) => s < fim && e > ini).sort((a, b) => a[0] - b[0]);
       if (!staff) { if (!meus.some(([s, e]) => s <= ini && e >= fim)) rows.push([ini, fim]); continue; } // o negócio todo pode ficar por cima dos horários marcados
@@ -3890,6 +4283,38 @@
       must(await sb.from('bookings').delete().eq('status', 'block').in('id', x.dataset.un === 'dia' ? doDia : junto.map((k) => k.id)));
       closeSheet(); toast('Bloqueio removido.', 'ok'); go(S.tab, { quiet: true, keepScroll: true });
     }); });
+  }
+
+  /** Um dia com horário próprio, no lugar do da semana. Vale para a secretária, o link e o app. */
+  function openSpecial(date) {
+    const t = today(), dia = date < t ? t : date, at = specialOf(dia), base = hoursOn(dia), act = S.staff.filter((p) => p.active), r = (i, k) => base[i]?.[k].slice(0, 5) || '', prox = S.special.filter((x) => x.day >= t);
+    const form = sheet('Abrir num dia especial', `<p class="hint">Vale só nesse dia, no lugar do horário da semana. A secretária e o link já passam a oferecer.</p>
+      <label>Dia<input name="day" type="date" value="${dia}" min="${t}" required></label>
+      <div class="two"><label>Das<input name="a" type="time" value="${r(0, 'opens') || '09:00'}" required></label><label>Até<input name="b" type="time" value="${r(0, 'closes') || '18:00'}" required></label></div>
+      <div class="two"><label>2º turno <span class="muted small">(opcional)</span><input name="c" type="time" value="${r(1, 'opens')}"></label><label>Até<input name="d" type="time" value="${r(1, 'closes')}"></label></div>
+      ${act.length > 1 ? `<fieldset><legend>Quem trabalha nesse dia</legend>${act.map((p) => `<label class="switch"><input type="checkbox" name="staff" value="${p.id}" ${!at?.staff_ids?.length || at.staff_ids.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('')}</fieldset>` : ''}
+      <p class="hint" id="spInfo" hidden></p>
+      ${prox.length ? `<h4>Já cadastrados</h4>${prox.map((x) => `<div class="com-row"><span><b>${esc(dayLabel(x.day))}</b><small>${esc([hoursOn(x.day).map((h) => `${h.opens}–${h.closes}`).join(' e '), x.staff_ids?.length ? x.staff_ids.map((id) => firstName(staffName(id))).filter(Boolean).join(', ') : ''].filter(Boolean).join(' · '))}</small></span><button type="button" class="icon-btn" data-spx="${esc(x.day)}" aria-label="Remover ${esc(dayLabel(x.day))}">✕</button></div>`).join('')}` : ''}`, { submitText: 'Salvar', onSubmit: async (f) => {
+      const day = String(f.get('day')), [a, b, c, d] = ['a', 'b', 'c', 'd'].map((k) => String(f.get(k) || '')), quem = f.getAll('staff').map(String);
+      if (!/^\d{4}-\d\d-\d\d$/.test(day) || day < t) throw new Error('Escolha um dia de hoje em diante.');
+      if (!a || !b || b <= a) throw new Error(b && b <= '08:00' && a > b ? `Para passar da meia-noite, ponha até 23:59 neste dia e abra o dia seguinte das 00:00 às ${b}.` : 'O fechamento precisa ser depois da abertura.');
+      if ((c || d) && (!c || !d || d <= c || c < b)) throw new Error('Confira o 2º turno: ele começa depois do 1º terminar.');
+      if (act.length > 1 && !quem.length) throw new Error('Marque quem trabalha nesse dia.');
+      const folga = must(await sb.from('bookings').select('id, note').eq('business_id', S.biz.id).eq('status', 'block').is('staff_id', null).lte('starts_at', dayStartIso(day)).gte('ends_at', dayStartIso(addDays(day, 1))).limit(1));
+      if (folga.length) throw new Error(`Esse dia está bloqueado (${folga[0].note || 'bloqueado'}). Remova o bloqueio na Agenda primeiro.`);
+      must(await sb.from('special_days').upsert({ business_id: S.biz.id, day, ranges: c ? [[a, b], [c, d]] : [[a, b]], staff_ids: act.length > 1 && quem.length < act.length ? quem : null }, { onConflict: 'business_id,day' }));
+      await loadBizData(); S.day = day; toast(`${dayLabel(day)}: horário especial salvo ✅`, 'ok'); go('agenda', { quiet: true });
+    } });
+    form.day.onchange = () => { if (form.day.value >= t) openSpecial(form.day.value); };
+    // Como na folga: quem já está marcado não muda sozinho. Conta quem fica fora das horas novas, ou com alguém que não vem nesse dia.
+    const marcados = bookedBetween(dia, dia).then((l) => l.filter((b) => b.status !== 'block'));
+    const fora = async () => {
+      const l = await marcados, v = (k) => form.elements[k].value, quem = $$('[name=staff]:checked', form).map((x) => x.value), hora = (iso) => partsOf(iso).time;
+      const q = l.filter((b) => (quem.length && b.staff_id && !quem.includes(b.staff_id)) || ![['a', 'b'], ['c', 'd']].some(([x, y]) => v(x) && v(x) <= hora(b.starts_at) && hora(b.ends_at) <= v(y))).length, info = $('#spInfo', form);
+      info.hidden = !q; info.innerHTML = q ? `<b>${q === 1 ? '1 horário já marcado fica' : `${q} horários já marcados ficam`} fora disso</b> e não ${q === 1 ? 'muda' : 'mudam'} sozinho${q === 1 ? '' : 's'}. Veja na agenda se vai atender, mudar ou cancelar.` : '';
+    };
+    form.addEventListener('change', () => fora().catch(fatal)); fora().catch(fatal);
+    $$('[data-spx]', form).forEach((x) => { x.onclick = () => { if (confirm(`${dayLabel(x.dataset.spx)} volta ao horário da semana. O que já está marcado continua. Remover?`)) busy(x, async () => { must(await sb.from('special_days').delete().eq('business_id', S.biz.id).eq('day', x.dataset.spx)); await loadBizData(); toast('Horário especial removido.', 'ok'); go('agenda', { quiet: true, keepScroll: true }); openSpecial(dia); }); }; });
   }
 
   function newBlock(date, pre = {}) {
@@ -3929,12 +4354,13 @@
       if (el.ate.value < el.date.value) el.ate.value = el.date.value; // também escondido: data inválida ali travava o botão sem dizer nada
       el.ate.min = el.date.value;
       info.hidden = true;
-      if (!dias || !el.date.value || daysBetween(el.date.value, el.ate.value) >= MAX_BLOCK_DAYS) return;
-      const q = (await bookedBetween(el.date.value, el.ate.value, el.staff.value || null)).filter((b) => b.status !== 'block').length;
+      if (!el.date.value || (dias ? daysBetween(el.date.value, el.ate.value) >= MAX_BLOCK_DAYS : el.staff.value)) return; // algumas horas de uma pessoa só: o banco já recusa em cima de cliente
+      const bate = (b) => dias || (partsOf(b.starts_at).time < el.to.value && partsOf(b.ends_at).time > el.from.value);
+      const q = (await bookedBetween(el.date.value, dias ? el.ate.value : el.date.value, el.staff.value || null)).filter((b) => b.status !== 'block' && bate(b)).length;
       if (n !== seq || !q) return;
       info.hidden = false; info.innerHTML = `<b>${q === 1 ? '1 horário já está marcado' : `${q} horários já estão marcados`}</b> nesse período e não ${q === 1 ? 'muda' : 'mudam'}. Veja na agenda se vai atender, mudar ou cancelar.`;
     };
-    for (const k of ['tipo', 'date', 'ate', 'staff']) form.elements[k].addEventListener('change', () => muda().catch(fatal));
+    for (const k of ['tipo', 'date', 'ate', 'staff', 'from', 'to']) form.elements[k].addEventListener('change', () => muda().catch(fatal));
     muda().catch(fatal);
   }
 
@@ -3968,8 +4394,8 @@
       const staffIds = w.staff_id ? (S.staff.some((p) => p.id === w.staff_id && p.active) ? [w.staff_id] : [])
         : svc ? staffFor(svc.id) : S.staff.filter((p) => p.active).map((p) => p.id);
       const slots = freeSlots({
-        date: w.day, tz: tz(), durationMin: svc ? svc.duration_min : S.biz.slot_minutes, slotMinutes: S.biz.slot_minutes,
-        hours: S.hours.filter((h) => h.weekday === weekdayOf(w.day)), busy: busyBy.get(w.day), staffIds,
+        date: w.day, tz: tz(), durationMin: svc ? svc.duration_min : S.biz.slot_minutes, durations: svc ? durMap(svc, staffIds) : null, bufferMin: svc?.buffer_min, slotMinutes: S.biz.slot_minutes,
+        hours: hoursOn(w.day), busy: busyBy.get(w.day), staffIds,
         now: new Date(), minNoticeMin: S.biz.min_notice_minutes || 0,
       }).filter((s) => inPeriod(s.time, w.period));
       if (slots.length) out.set(w.id, slots);
@@ -4169,6 +4595,44 @@
     return s;
   }
 
+  // ---------- Respostas prontas (24/12): o dono escreve uma vez; ele e a equipe usam com um toque. Nada sai sem apertar Enviar.
+  const quickList = () => (Array.isArray(S.biz.quick_replies) ? S.biz.quick_replies.filter((x) => typeof x === 'string' && x.trim()) : []);
+  /** Troca {nome}, {link}, {pix} e {endereco} pelo valor de agora. O que não existe some, sem deixar a chave no texto. */
+  function fillReply(texto, nome) {
+    const v = { nome: firstName(nome) || '', link: linkOn() ? bookingUrl(S.biz.booking_slug) : '', pix: S.biz.pix_key || '', endereco: S.biz.address || '' };
+    return texto.replace(/(, ?| )?\{(nome|link|pix|endereco)\}/g, (_, antes = '', k) => (v[k] ? antes + v[k] : '')).trim();
+  }
+  /** Ideias para começar: só o que o negócio tem de verdade. */
+  const quickIdeas = () => ['Oi, {nome}! Vi a sua mensagem e já respondo.', linkOn() && 'Dá para escolher o melhor horário por aqui: {link}', S.biz.address && 'Estamos em {endereco}.', S.biz.pix_key && 'Nossa chave Pix é {pix}. Quando pagar, me manda o comprovante?', 'Oi, {nome}! Estou com um pequeno atraso. Tudo bem chegar 15 minutos depois?', 'Combinado, {nome}! Até lá.'].filter((x) => x && !quickList().includes(x));
+  const saveQuick = async (l) => { must(await sb.from('businesses').update({ quick_replies: l }).eq('id', S.biz.id)); S.biz.quick_replies = l; };
+  function openQuick(nome) {
+    const l = quickList(), dono = isOwner(), form = sheet('Respostas prontas', `${l.length ? `<div class="qr-list">${l.map((x, i) => `<div class="qr-item"><button type="button" data-usa="${i}">${esc(fillReply(x, nome))}</button>${dono ? `<button type="button" class="link-btn" data-muda="${i}">Mudar</button>` : ''}</div>`).join('')}</div>
+        <p class="hint">Toque para pôr no texto. Você ainda pode mudar antes de enviar.</p>` : `<p class="muted">${dono ? 'Escreva uma vez o que você responde todo dia e use com um toque.' : 'Ainda não há respostas prontas. Quem criou a conta pode escrever.'}</p>`}
+      ${dono && l.length < 30 ? `<button type="button" class="btn ghost block" id="qNova">+ Nova resposta</button>` : ''}
+      ${dono && l.length < 4 ? `<p class="label">Ideias</p><div class="qr-list">${quickIdeas().map((x, i) => `<div class="qr-item idea"><span>${esc(fillReply(x, nome))}</span><button type="button" class="btn small ghost" data-ideia="${i}">Guardar</button></div>`).join('')}</div>` : ''}`);
+    const ideias = quickIdeas();
+    $$('[data-usa]', form).forEach((el) => { el.onclick = () => {
+      const ta = $('#composer textarea'), x = fillReply(l[Number(el.dataset.usa)], nome); closeSheet(); if (!ta) return;
+      ta.value = (ta.value.trim() ? ta.value.trimEnd() + '\n' : '') + x; ta.oninput?.(); ta.focus();
+    }; });
+    $$('[data-muda]', form).forEach((el) => { el.onclick = () => editQuick(Number(el.dataset.muda), nome); });
+    $$('[data-ideia]', form).forEach((el) => { el.onclick = () => busy(el, async () => { await saveQuick([...quickList(), ideias[Number(el.dataset.ideia)]]); openQuick(nome); }); });
+    $('#qNova', form)?.addEventListener('click', () => editQuick(-1, nome));
+  }
+  function editQuick(i, nome) {
+    const l = quickList(), novo = i < 0, form = sheet(novo ? 'Nova resposta' : 'Mudar resposta', `<label>Texto<textarea name="texto" rows="4" maxlength="800" required>${esc(novo ? '' : l[i])}</textarea></label>
+      <p class="hint">Toque para pôr no texto. Na hora de usar, vira o valor certo:</p>
+      <div class="qr-chips">${[['nome', 'Nome da pessoa'], linkOn() && ['link', 'Link de agendamento'], S.biz.pix_key && ['pix', 'Chave Pix'], S.biz.address && ['endereco', 'Endereço']].filter(Boolean).map(([k, t]) => `<button type="button" class="btn small ghost" data-poe="{${k}}">${t}</button>`).join('')}</div>
+      ${novo ? '' : '<button type="button" class="btn danger block" id="qApaga">Apagar esta resposta</button>'}`, { onSubmit: async (f) => {
+      const x = String(f.get('texto') || '').trim(); if (!x) throw new Error('Escreva a resposta.');
+      const n = [...quickList()]; if (novo) n.push(x); else n[i] = x;
+      await saveQuick(n); openQuick(nome); return false;
+    } });
+    const ta = form.elements.texto;
+    $$('[data-poe]', form).forEach((el) => { el.onclick = () => { const a = ta.selectionStart ?? ta.value.length, antes = ta.value.slice(0, a), poe = (antes && !/\s$/.test(antes) ? ' ' : '') + el.dataset.poe; ta.value = antes + poe + ta.value.slice(ta.selectionEnd ?? a); ta.focus(); ta.selectionStart = ta.selectionEnd = a + poe.length; }; });
+    $('#qApaga', form)?.addEventListener('click', (e) => busy(e.currentTarget, async () => { if (!confirm('Apagar esta resposta?')) return; await saveQuick(quickList().filter((_, k) => k !== i)); openQuick(nome); }));
+  }
+
   async function viewThread(opts = {}) {
     const [cv, ms] = await Promise.all([
       sb.from('conversations').select('id, client_id, needs_human, paused_until, bot_off, clients(name, phone, username)').eq('id', S.conv).single(),
@@ -4207,7 +4671,8 @@
       <div class="thread" id="thread">${bubbles || '<p class="muted center">Sem mensagens.</p>'}</div>
       <form id="composer" class="composer">
         ${expired ? `<p class="hint">Passaram 24 h desde a última mensagem da pessoa: o WhatsApp não deixa responder por aqui. ${phone ? `<a href="${waLink(phone)}" target="_blank" rel="noopener">Chamar pelo seu WhatsApp</a>` : ''}</p>` : ''}
-        <div class="compose-row"><textarea name="texto" rows="1" maxlength="4000" placeholder="Escreva sua resposta…">${esc(draft)}</textarea>
+        <button type="button" class="link-btn" id="quick">Respostas prontas</button>
+        <div class="compose-row"><textarea name="texto" rows="1" maxlength="4000" aria-label="Sua resposta" placeholder="Escreva sua resposta…">${esc(draft)}</textarea>
         <button type="submit" class="btn primary">Enviar</button></div>
         ${c.bot_off ? '' : '<small class="hint">Quando você responde, a secretária fica em silêncio nesta conversa por 12 h.</small>'}
       </form>`;
@@ -4219,6 +4684,7 @@
     $('#botOff')?.addEventListener('click', (e) => busy(e.target, () => upd({ bot_off: true, needs_human: false }, 'A secretária não responde mais esta pessoa.')));
     $('#botOn')?.addEventListener('click', (e) => busy(e.target, () => upd({ bot_off: false, paused_until: null }, 'A secretária voltou a responder esta pessoa.')));
     $('#pause')?.addEventListener('click', (e) => busy(e.target, () => upd({ paused_until: new Date(Date.now() + 12 * 3600e3).toISOString() }, 'Você assumiu. A secretária fica quieta por 12 h.')));
+    $('#quick').onclick = () => openQuick(c.clients?.name);
     const ta = $('#composer textarea');
     ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 160) + 'px'; };
     $('#composer').onsubmit = async (e) => {
@@ -4239,10 +4705,42 @@
   }
 
   // ------------------------------------------------------------------ Clientes
+  // ---------- Quem mais vem (24/12). O valor só aparece para o dono.
+  /** Visitas e valor por pessoa. por = 'n' (visitas) ou 'v' (valor); empate: quem veio por último. */
+  function topClients(list, clients, por, now = Date.now()) {
+    const m = new Map();
+    for (const b of list) if (b.client_id && attended(b, now)) { const x = m.get(b.client_id) || { n: 0, v: 0, last: '' }; x.n++; x.v += charged(b); if (b.starts_at > x.last) x.last = b.starts_at; m.set(b.client_id, x); }
+    return [...m].map(([id, x]) => ({ c: clients.find((c) => c.id === id), ...x })).filter((r) => r.c).sort((a, b) => b[por] - a[por] || b.n - a.n || b.last.localeCompare(a.last));
+  }
+  /** De quantos em quantos dias a pessoa costuma vir (o do meio, para uma ausência longa não distorcer). null = veio menos de 3 dias diferentes. */
+  function visitPace(dias) {
+    const d = [...new Set(dias)].sort(); if (d.length < 3) return null;
+    const v = d.slice(1).map((x, i) => daysBetween(d[i], x)).sort((a, b) => a - b), k = v.length >> 1;
+    return v.length % 2 ? v[k] : Math.round((v[k - 1] + v[k]) / 2);
+  }
+  async function viewTop(clients, back, opts) {
+    const dono = isOwner(), meses = Number(S.topMeses ?? 12), por = dono && S.topPor === 'v' ? 'v' : 'n', t = today();
+    const q = () => { const x = sb.from('bookings').select('client_id, starts_at, ends_at, status, price_cents, paid_cents, paid_at, deposit_cents, package_id, part1_at').eq('business_id', S.biz.id).not('client_id', 'is', null).in('status', ['done', 'confirmed']).lt('starts_at', new Date().toISOString()); return (meses ? x.gte('starts_at', dayStartIso(addDays(t, -Math.round(meses * 30.4)))) : x).order('id'); };
+    const l = topClients(must(await allRows(q)), clients, por).slice(0, 30);
+    if (stale(opts)) return; // já foi para outra tela
+    const zap = ({ c }) => waLink(c.phone, `${hi(c.name)} Passando para agradecer a sua preferência. É um prazer atender você. Até a próxima! 💚`);
+    $('#view').innerHTML = `${hero({ title: 'Quem mais vem', back: 'Clientes', backAttr: 'data-cli-back', art: ART.people, small: true })}
+      <div class="paper"><section class="card">
+        <div class="seg gone-seg" role="group" aria-label="Período">${[[3, '3 meses'], [12, '12 meses'], [0, 'Tudo']].map(([n, x]) => `<button type="button" data-top-m="${n}" class="${meses === n ? 'sel' : ''}">${x}</button>`).join('')}</div>
+        ${dono ? `<div class="seg gone-seg" role="group" aria-label="Ordem">${[['n', 'Por visitas'], ['v', 'Por valor']].map(([k, x]) => `<button type="button" data-top-p="${k}" class="${por === k ? 'sel' : ''}">${x}</button>`).join('')}</div>` : ''}
+        ${l.map((r, i) => `<div class="top-row"><span class="top-n">${i + 1}</span><button type="button" class="pend-info" data-client="${r.c.id}"><b>${esc(clientLabel(r.c))}</b><small>${r.n} visita${r.n === 1 ? '' : 's'} · última ${esc(relDay(partsOf(r.last).date))}${dono ? `<br>${esc(money(r.v))}` : ''}</small></button>
+          ${r.c.phone ? `<a class="btn small ghost" target="_blank" rel="noopener" href="${zap(r)}">Agradecer</a>` : ''}</div>`).join('') || '<p class="muted">Ninguém veio nesse período.</p>'}
+      </section><p class="hint">"Agradecer" abre o seu WhatsApp com a mensagem já escrita.</p></div>`;
+    $('[data-cli-back]').onclick = back;
+    $$('[data-top-m]').forEach((b) => { b.onclick = () => { S.topMeses = Number(b.dataset.topM); go('clientes', { quiet: true, keepScroll: true }); }; });
+    $$('[data-top-p]').forEach((b) => { b.onclick = () => { S.topPor = b.dataset.topP; go('clientes', { quiet: true, keepScroll: true }); }; });
+    $$('[data-client]').forEach((b) => { b.onclick = () => openClient(b.dataset.client).catch(fatal); });
+  }
+
   VIEWS.clientes = async (opts = {}) => {
     const id = S.biz.id;
     const [cl, bk] = await Promise.all([
-      allRows(() => sb.from('clients').select('id, name, phone, username, notes, birthday, created_at').eq('business_id', id).order('name').order('id')),
+      allRows(() => sb.from('clients').select('id, name, phone, username, notes, birthday, booking_rule, created_at').eq('business_id', id).order('name').order('id')),
       allRows(() => sb.from('bookings').select('client_id, starts_at, status, service_id').eq('business_id', id).not('client_id', 'is', null).in('status', ['pending', 'confirmed', 'done', 'noshow']).order('starts_at').order('id')),
     ]);
     const clients = must(cl), books = must(bk);
@@ -4285,6 +4783,7 @@
     // "Principal + Ver mais": a lista é a tela principal; chamar de volta / quem sumiu ficam numa página própria.
     if (!opts.quiet) S.cliSub = opts.sub || '';
     const sub = S.cliSub === 'voltar' && (due.length || everCame) ? 'voltar' : '';
+    if (S.cliSub === 'melhores') { if (!stale(opts)) await viewTop(clients, () => go('clientes'), opts); return; }
     const voltarN = due.length + gone.length;
     const chev = '<svg class="go-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
     const back = `<button type="button" class="back-btn" data-cli-back><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Clientes</button>`;
@@ -4301,6 +4800,7 @@
           ${voltarN ? `<span class="cta-n">${voltarN}</span>` : chev}</button>` : ''}
       <h3 class="sec-title small">${q ? 'Resultado' : 'Todas as pessoas'} · ${q ? shown.length : clients.length}</h3>
       ${q ? '' : '<p class="add-cli"><button type="button" class="link-btn" id="addCli">+ Adicionar quem já é cliente</button></p>'}
+      ${!q && everCame ? '<p class="add-cli"><button type="button" class="link-btn" data-cli-sub="melhores">Ver quem mais vem</button></p>' : ''}
       ${!q && twins.length ? `<button type="button" class="card twin" id="twins"><b>${esc(clientLabel(twins[0][0]))} parece ter duas fichas</b><small>Toque para conferir e juntar.</small></button>` : ''}
       ${shown.length ? `<div class="card list flush">${shown.slice(0, 300).map((c) => {
         const x = info.get(c.id);
@@ -4392,8 +4892,12 @@
     } else if (!tabela(text)) {
       for (const line of text.split(/\r?\n/)) {
         if (!line.trim()) continue;
-        const hit = (line.match(/\+?\(?\d[\d ().\-]{6,}\d/g) || []).map((t) => [t, fone(t)]).find(([, f]) => f);
-        if (hit) { const [antes, depois] = [line.slice(0, line.indexOf(hit[0])), line.slice(line.indexOf(hit[0]) + hit[0].length)]; people.push({ name: nome((/\p{L}/u.test(antes) ? antes : depois).replace(/[^\s;,]+@[^\s;,]+/g, ' ').replace(/(\b(CPF|RG|CEP)\b:?\s*)?(\d{3}\.\d{3}\.\d{3} ?- ?\d{2}|\d{1,2}\.\d{3}\.\d{3}( ?- ?[\dx])?|\d{2}\.?\d{3}-\d{3})/gi, ' ').replace(/^\W*\d{1,6}\s*[.);,\-\t ]\s*(?=\p{L})/u, '')), phone: hit[1] }); } else out.push(line.trim().slice(0, 60));
+        const acha = (l) => (l.match(/\+?\(?\d[\d ().\-]{6,}\d/g) || []).map((t) => [t, fone(t)]).find(([, f]) => f);
+        // CPF colado no telefone só por um espaço vira um número comprido demais (A5): tira o CPF e procura de novo; sem pontos, procura o celular no meio.
+        let l = line, hit = acha(l);
+        if (!hit) { l = line.replace(/(\b(CPF|RG|CEP)\b:?\s*)?(\d{3}\.\d{3}\.\d{3} ?- ?\d{2}|\d{1,2}\.\d{3}\.\d{3} ?- ?[\dx])(?!\d)/gi, ' ; '); hit = acha(l); }
+        if (!hit) { const t = /(?:^|\D)((?:\+?55 ?)?\(?[1-9][1-9]\)? ?9 ?\d{4}[ .\-]?\d{4})(?!\d)/.exec(l)?.[1]; if (t && fone(t)) hit = [t, fone(t)]; }
+        if (hit) { const [antes, depois] = [l.slice(0, l.indexOf(hit[0])), l.slice(l.indexOf(hit[0]) + hit[0].length)]; people.push({ name: nome((/\p{L}/u.test(antes) ? antes : depois).replace(/[^\s;,]+@[^\s;,]+/g, ' ').replace(/\d{9,}/g, ' ').replace(/(\b(CPF|RG|CEP)\b:?\s*)?(\d{3}\.\d{3}\.\d{3} ?- ?\d{2}|\d{1,2}\.\d{3}\.\d{3}( ?- ?[\dx])?|\d{2}\.?\d{3}-\d{3})/gi, ' ').replace(/^\W*\d{1,6}\s*[.);,\-\t ]\s*(?=\p{L})/u, '')), phone: hit[1] }); } else out.push(line.trim().slice(0, 60));
       }
     }
     return { people, out };
@@ -4463,7 +4967,7 @@
 
   async function openClientById(id) {
     if (!S.clientCache?.clients.some((c) => c.id === id)) {
-      const c = must(await sb.from('clients').select('id, name, phone, username, notes, birthday, created_at').eq('id', id).single());
+      const c = must(await sb.from('clients').select('id, name, phone, username, notes, birthday, booking_rule, created_at').eq('id', id).single());
       const bk = must(await sb.from('bookings').select('starts_at, status').eq('client_id', id).in('status', ['confirmed', 'done', 'noshow']).limit(1000));
       const now = new Date(), x = { visits: 0, noshow: 0, last: null, next: null };
       for (const b of bk) { if (b.status === 'noshow') x.noshow++; else if (new Date(b.starts_at) < now) x.visits++; }
@@ -4478,6 +4982,9 @@
     const x = info.get(id);
     const hist = must(await sb.from('bookings').select(BOOK_SEL).eq('client_id', id).order('starts_at', { ascending: false }).limit(30));
     const conv = must(await sb.from('conversations').select('id').eq('business_id', S.biz.id).eq('client_id', id).maybeSingle()), packs = await clientPackages(id);
+    const veio = must(await sb.from('bookings').select('starts_at, ends_at, status, price_cents, paid_cents, paid_at, deposit_cents, package_id, part1_at, staff_id').eq('client_id', id).in('status', ['done', 'confirmed']).order('starts_at', { ascending: false }).limit(1000)).filter((b) => attended(b));
+    const gastou = veio.reduce((s, b) => s + charged(b), 0), ritmo = visitPace(veio.map((b) => partsOf(b.starts_at).date)), cont = {}; veio.forEach((b) => { if (b.staff_id) cont[b.staff_id] = (cont[b.staff_id] || 0) + 1; });
+    const fav = veio.length > 2 ? Object.entries(cont).sort((a, b) => b[1] - a[1])[0] : null;
     const [bm, bd] = c.birthday ? c.birthday.split('-').map(Number) : [0, 0];
     const form = sheet(clientLabel(c), `
       <label>Nome<input name="name" value="${esc(c.name)}" maxlength="80"></label>
@@ -4486,15 +4993,20 @@
         <select name="bm" aria-label="Mês"><option value="">Mês</option>${MONTHS.map((m, i) => `<option value="${i + 1}" ${bm === i + 1 ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div></div>
       <label>Anotações <span class="muted small">(só você e a secretária veem)</span>
         <textarea name="notes" rows="2" maxlength="500" placeholder="Ex.: prefere horário cedo; tem alergia a…; gosta de conversar">${esc(c.notes || '')}</textarea></label>
+      <label>Quando essa pessoa marcar sozinha<select name="rule">${[['', 'Como todo mundo'], ...(S.biz.noshow_limit || c.booking_rule === 'livre' ? [['livre', 'Confirmar mesmo com faltas']] : []), ['espera', 'Esperar eu confirmar'], ['nao', 'Não deixar marcar']].map(([k, t]) => `<option value="${k}" ${(c.booking_rule || '') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <p class="hint">Vale para o link e para a secretária. A pessoa não fica sabendo.</p>
       <dl class="details">
         ${c.phone ? `<dt>WhatsApp</dt><dd><a href="${waLink(c.phone)}" target="_blank" rel="noopener">${esc(phoneText(c.phone))}</a></dd>` : ''}
         ${c.username ? `<dt>Usuário</dt><dd>@${esc(c.username)}</dd>` : ''}
         <dt>Visitas</dt><dd>${x.visits}</dd><dt>Faltas</dt><dd>${x.noshow}</dd>
+        ${isOwner() && gastou ? `<dt>Já gastou</dt><dd>${esc(money(gastou))} <small class="muted">(${esc(money(Math.round(gastou / veio.length / 100) * 100))} por visita)</small></dd>` : ''}
+        ${ritmo ? `<dt>Costuma vir</dt><dd>a cada ${ritmo === 1 ? 'dia' : `${ritmo} dias`}</dd>` : ''}
+        ${fav && S.staff.length > 1 && staffName(fav[0]) ? `<dt>Mais vezes com</dt><dd>${esc(staffName(fav[0]))} <small class="muted">(${fav[1]} de ${veio.length})</small></dd>` : ''}
         <dt>Cliente desde</dt><dd>${esc(dayLabel(partsOf(c.created_at).date))}/${c.created_at.slice(0, 4)}</dd>
       </dl>
       ${conv ? '<button type="button" class="btn ghost block" id="openConv">Abrir conversa</button>' : ''}
       <h4>Pacotes</h4>
-      ${packs.map((x) => `<div class="com-row"><span><b>${esc(x.name)}</b><small>${esc(packTxt(x))}</small></span><button type="button" class="icon-btn" data-px="${x.id}" aria-label="Remover pacote ${esc(x.name)}">✕</button></div>`).join('')}
+      ${packs.map((x) => `<div class="com-row"><span><b>${esc(x.name)}</b><small>${esc(packTxt(x))}</small>${x.sold_at && c.phone && x.price_cents ? `<a class="link-btn" target="_blank" rel="noopener" href="${waLink(c.phone, packReceipt(c, x))}">Mandar recibo</a>` : ''}</span><button type="button" class="icon-btn" data-px="${x.id}" aria-label="Remover pacote ${esc(x.name)}">✕</button></div>`).join('')}
       <p><button type="button" class="link-btn" id="sellPack">+ Vender ou anotar um pacote</button></p>
       <h4>Histórico</h4>
       ${hist.length ? `<div class="list">${hist.map((b) => bookingRow(b, { showDay: true })).join('')}</div>` : '<p class="muted">Nenhum agendamento ainda.</p>'}
@@ -4504,7 +5016,7 @@
       if (!!d !== !!m) throw new Error('Para o aniversário, escolha o dia e o mês (ou deixe os dois vazios).');
       if (d && d > [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]) throw new Error(`Esse dia não existe em ${MONTHS[m - 1]}.`);
       const birthday = d ? `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null;
-      must(await sb.from('clients').update({ name: String(f.get('name')).trim(), notes: String(f.get('notes') || '').trim().slice(0, 500), birthday }).eq('id', id));
+      must(await sb.from('clients').update({ name: String(f.get('name')).trim(), notes: String(f.get('notes') || '').trim().slice(0, 500), birthday, booking_rule: f.get('rule') || null }).eq('id', id));
       toast('Salvo.', 'ok');
       go(S.tab, { quiet: true, keepScroll: true });
     } });
@@ -4534,7 +5046,7 @@
   }
   /** Liga o horário ao pacote (o valor vira o da sessão) ou desliga (volta o preço do serviço). */
   async function setPackage(b, pk) {
-    const preco = pk ? Math.round(pk.price_cents / pk.total) : S.services.find((s) => s.id === b.service_id)?.price_cents ?? null;
+    const preco = pk ? Math.round(pk.price_cents / pk.total) : svcWith({ id: b.service_id }, b.staff_id).price_cents;
     const ok = must(await sb.from('bookings').update({ package_id: pk ? pk.id : null, price_cents: preco, ...(pk ? { deposit_cents: null } : {}) }).eq('id', b.id).select('id'));
     if (!ok.length) throw new Error('Esse horário acabou de ser alterado. Feche e abra de novo.');
   }
@@ -4546,6 +5058,38 @@
       await setPackage(b, pk); closeSheet(); toast(`Descontado do pacote. ${leftTxt(pk.left - 1, true)}.`, 'ok'); go(S.tab, { quiet: true, keepScroll: true });
     }); });
   }
+  // ---------- Venda avulsa (23/12): produto ou gorjeta, sem horário.
+  /** Vendas avulsas de um período, no formato dos pagamentos do caixa. O banco só entrega à equipe as próprias gorjetas. */
+  async function soldItems(from, to) {
+    const { data, error } = await allRows(() => sb.from('sales').select('id, kind, what, cents, method, staff_id, at').eq('business_id', S.biz.id).gte('at', from).lt('at', to).order('at').order('id'));
+    if (error) { console.warn('vendas avulsas indisponíveis', error); return []; }
+    return data.map((x) => ({ ...x, paid_cents: x.cents, paid_method: x.method }));
+  }
+  const soProdutos = (l) => l.filter((x) => x.kind === 'produto').reduce((s, x) => s + x.cents, 0);
+  /** date = dia do caixa em que entra. depois() roda quando a venda foi guardada. */
+  async function newSale(date, depois) {
+    const act = S.staff.filter((p) => p.active), last = store.get('payMethod'), sel = PAY[last] ? last : 'pix';
+    const antes = isOwner() ? (await soldItems(dayStartIso(addDays(today(), -120)), dayStartIso(addDays(today(), 1)))).filter((x) => x.kind === 'produto').reverse() : [];
+    const nomes = [...new Map(antes.map((x) => [normName(x.what), x])).values()].slice(0, 40); // o mesmo produto de novo: sugere o nome e o último preço
+    const form = sheet('Venda avulsa', `${date !== today() ? `<p>Entra no caixa de <b>${esc(dayLabel(date))}</b>.</p>` : ''}
+      <label>O que foi<select name="kind"><option value="produto">Produto</option>${act.length ? '<option value="gorjeta">Gorjeta</option>' : ''}</select></label>
+      <label data-prod>Produto<input name="what" maxlength="80" list="saleNames" autocomplete="off" placeholder="Ex.: shampoo"></label><datalist id="saleNames">${nomes.map((x) => `<option value="${esc(x.what)}"></option>`).join('')}</datalist>
+      <label data-gorj hidden>Para quem<select name="staff">${act.map((p) => `<option value="${p.id}" ${p.id === S.eu?.staff_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      <label>Valor<span class="money-big"><span>R$</span><input name="valor" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="0,00"></span></label>
+      <div class="pay-opts" role="radiogroup" aria-label="Como pagou">${Object.entries(PAY).map(([k, t]) => `<label><input type="radio" name="method" value="${k}" ${k === sel ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+      <p class="hint" data-gorj hidden>A gorjeta entra no caixa e no que falta pagar a essa pessoa.</p>`, { submitText: 'Guardar', onSubmit: async (f) => {
+      const g = f.get('kind') === 'gorjeta', what = g ? 'Gorjeta' : String(f.get('what') || '').trim(), cents = parseMoney(f.get('valor')), method = PAY[f.get('method')] ? String(f.get('method')) : 'pix';
+      if (!what) throw new Error('Escreva qual foi o produto.');
+      if (!cents) throw new Error('Confira o valor, por exemplo 35 ou 35,90.');
+      must(await sb.from('sales').insert({ business_id: S.biz.id, kind: g ? 'gorjeta' : 'produto', what: what.slice(0, 80), cents, method, staff_id: g ? f.get('staff') : null, at: date === today() ? new Date().toISOString() : localToUtc(date, '12:00', tz()).toISOString() }));
+      store.set('payMethod', method); toast(`${g ? 'Gorjeta' : what}: ${money(cents)} ✅`, 'ok');
+      if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true });
+      if (depois) { depois(); return false; }
+    } });
+    form.kind.onchange = () => { const g = form.kind.value === 'gorjeta'; $$('[data-prod]', form).forEach((x) => { x.hidden = g; }); $$('[data-gorj]', form).forEach((x) => { x.hidden = !g; }); };
+    form.what.onchange = () => { const x = nomes.find((y) => normName(y.what) === normName(form.what.value)); if (x && !form.valor.value) form.valor.value = centsIn(x.cents); };
+  }
+
   /** Pacotes vendidos num período, no formato dos pagamentos do caixa. A tabela ainda não existe? Lista vazia. */
   async function soldPackages(from, to) {
     const { data, error } = await sb.from('packages').select('id, name, price_cents, paid_method, clients(name, phone, username)').eq('business_id', S.biz.id).gte('sold_at', from).lt('sold_at', to).order('sold_at').limit(500);
@@ -4612,7 +5156,7 @@
   const whoIs = (c) => [c.phone ? phoneText(c.phone) : '', c.username ? '@' + c.username : ''].filter(Boolean).join(' · ') || 'sem telefone';
   /** Escolher a outra ficha: primeiro quem parece ser a mesma pessoa. */
   async function pickTwin(c) {
-    const todos = must(await allRows(() => sb.from('clients').select('id, name, phone, username, notes, birthday, created_at').eq('business_id', S.biz.id).order('name').order('id'))).filter((x) => x.id !== c.id);
+    const todos = must(await allRows(() => sb.from('clients').select('id, name, phone, username, notes, birthday, booking_rule, created_at').eq('business_id', S.biz.id).order('name').order('id'))).filter((x) => x.id !== c.id);
     if (!todos.length) return toast('Não há outra ficha para juntar.', 'warn');
     const n = normName(c.name), prim = n.split(' ')[0], nota = (x) => { const m = normName(x.name); return (c.phone && x.phone && noNine(x.phone) === noNine(c.phone) ? 4 : 0) + (n && m === n ? 2 : 0) + (prim && m.split(' ')[0] === prim ? 1 : 0); };
     const ordem = todos.map((x) => [nota(x), x]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
@@ -4636,6 +5180,8 @@
       <button type="button" class="btn ghost block" id="twNo">${sugestao ? 'São pessoas diferentes' : 'Voltar'}</button>`,
     { submitText: 'Juntar as duas', onSubmit: async () => {
       must(await sb.rpc('juntar_clientes', { p_fica: f.id, p_some: s.id }));
+      const regra = [f.booking_rule, s.booking_rule].includes('nao') ? 'nao' : f.booking_rule || s.booking_rule; // a regra mais dura das duas fica
+      if (regra && regra !== f.booking_rule) must(await sb.from('clients').update({ booking_rule: regra }).eq('id', f.id));
       S.clientCache = null; S.ins = null; if (S.conv) S.conv = null; // a conversa aberta pode ser a que sumiu
       toast('Fichas juntas ✅', 'ok');
       await go(S.tab, { quiet: true, keepScroll: true });
@@ -4652,8 +5198,8 @@
     return `<div class="hours-row" data-w="${w}">
         <label class="switch"><input type="checkbox" name="open${w}" ${hs.length ? 'checked' : ''}><span>${WD[w]}</span></label>
         <div class="ranges">
-          <span><input type="time" name="a${w}" value="${v(0, 'opens') || '09:00'}"> às <input type="time" name="b${w}" value="${v(0, 'closes') || '18:00'}"></span>
-          <span class="second"><input type="time" name="c${w}" value="${v(1, 'opens')}"> às <input type="time" name="d${w}" value="${v(1, 'closes')}"><small>2º turno (opcional)</small></span>
+          <span><input type="time" name="a${w}" aria-label="${WD[w]}: abre" value="${v(0, 'opens') || '09:00'}"> às <input type="time" name="b${w}" aria-label="${WD[w]}: fecha" value="${v(0, 'closes') || '18:00'}"></span>
+          <span class="second"><input type="time" name="c${w}" aria-label="${WD[w]}: 2º turno, começa" value="${v(1, 'opens')}"> às <input type="time" name="d${w}" aria-label="${WD[w]}: 2º turno, termina" value="${v(1, 'closes')}"><small>2º turno (opcional)</small></span>
         </div></div>`;
   }
   /** Lê hoursRowOf: [[dia, abre, fecha], ...]. Erro com o nome do dia. */
@@ -4662,7 +5208,7 @@
     for (const w of WEEK_ORDER) {
       if (!f.get('open' + w)) continue;
       const a = f.get('a' + w), b = f.get('b' + w), c = f.get('c' + w), d = f.get('d' + w);
-      if (!a || !b || b <= a) throw new Error(`${WD[w]}: o fechamento precisa ser depois da abertura.`);
+      if (!a || !b || b <= a) throw new Error(b && b <= '08:00' && a > b ? `${WD[w]}: para passar da meia-noite, ponha ${WD[w]} até 23:59 e ${WD[(w + 1) % 7]} das 00:00 às ${b}.` : `${WD[w]}: o fechamento precisa ser depois da abertura.`);
       rows.push([w, a, b]);
       if (!c && !d) continue;
       if (!c || !d || d <= c) throw new Error(`${WD[w]}: confira o 2º turno.`);
@@ -4713,11 +5259,13 @@
     const reg = await navigator.serviceWorker.getRegistration();
     return reg ? reg.pushManager.getSubscription() : null;
   }
+  /** Os avisos do dono e os da equipe são listas separadas: os do dono falam de dinheiro (24/12). */
+  const pushTable = () => (isOwner() ? 'push_subscriptions' : 'team_push');
   /** Este aparelho está ligado NESTE negócio? 22/12: a tela olhava só o aparelho e dizia "Ligada" com ele ligado em outra conta. */
   async function pushHere() {
     const sub = await pushSub();
     if (!sub) return false;
-    const { data, error } = await sb.from('push_subscriptions').select('id').eq('endpoint', sub.endpoint).eq('business_id', S.biz.id).limit(1);
+    const { data, error } = await sb.from(pushTable()).select('id').eq('endpoint', sub.endpoint).eq('business_id', S.biz.id).limit(1);
     return error ? true : data.length > 0; // banco fora do ar: vale o que o aparelho diz
   }
   async function pushOn() {
@@ -4729,12 +5277,12 @@
     if (!(await pushHere())) await (await reg.pushManager.getSubscription())?.unsubscribe();
     const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID) }));
     const j = sub.toJSON();
-    must(await sb.from('push_subscriptions').upsert({ business_id: S.biz.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: 'endpoint' }));
+    must(await sb.from(pushTable()).upsert({ business_id: S.biz.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: 'endpoint' }));
   }
   async function pushOff() {
     const sub = await pushSub();
     if (!sub) return;
-    await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+    await sb.from(pushTable()).delete().eq('endpoint', sub.endpoint);
     await sub.unsubscribe();
   }
   async function drawPushBox(box) {
@@ -4780,11 +5328,12 @@
   const bizSelHtml = () => (S.bizList.length > 1 ? `<label class="card">Negócio<select id="bizSel">${S.bizList.map((x) => `<option value="${x.id}" ${x.id === S.biz.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : '');
   const bindBizSel = () => $('#bizSel')?.addEventListener('change', async (e) => {
     S.biz = S.bizList.find((x) => x.id === e.target.value);
-    store.set('biz', S.biz.id); store.set('equipe', isOwner() ? '' : '1'); S.clientCache = null; S.ins = null;
+    store.set('biz', S.biz.id); store.set('equipe', isOwner() ? '' : '1'); S.clientCache = null; S.ins = null; S.agStaff = undefined;
     await loadBizData(); renderTop(); go('inicio');
   });
   /** Ajustes de quem é da equipe: só o que é dela. */
   function teamSettings() {
+    const eu = S.staff.find((p) => p.id === S.eu?.staff_id && p.active);
     const modo = store.get('mode') || 'auto';
     $('#view').innerHTML = `${hero({ title: 'Ajustes', art: ART.shop, bottom: `<div class="hero-biz"><span class="hero-av big">${bizAvatar()}</span><span><b>${esc(S.biz.name)}</b><small>Você é da equipe</small></span></div>` })}
       <div class="paper">${bizSelHtml()}
@@ -4792,8 +5341,10 @@
         <label>Aparência<select id="teamMode">${[['auto', 'Igual ao celular'], ['light', 'Claro'], ['dark', 'Escuro']].map(([k, t]) => `<option value="${k}" ${modo === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <div class="stack"><button type="button" class="btn ghost block" id="changePass">Trocar minha senha</button>
         <button type="button" class="btn ghost block" id="logout">Sair</button></div></section>
+      ${eu && S.biz.plan === 'max' ? '<section class="card"><h3>Avisos neste celular</h3><p class="hint">Chega uma notificação quando marcam, mudam ou cancelam um horário com você.</p><div id="pushBox" class="push-box"></div></section>' : ''}
+      ${eu && linkOn() ? `<section class="card">${staffLinkHtml(eu, 'Meu link')}</section>` : ''}
       <p class="muted small center">Serviços, horários e preços são mudados por quem criou a conta.</p></div>`;
-    bindAccount(); bindBizSel();
+    bindAccount(); bindBizSel(); if (eu) bindStaffLink($('#view'), eu); drawPushBox($('#pushBox')).catch(fatal);
     $('#teamMode').onchange = (e) => { store.set('mode', e.target.value); applyMode(); };
   }
   // ---------- Quem entra no app (23/12). As regras estão no banco (login-da-equipe.sql).
@@ -4802,19 +5353,25 @@
     if (!box) return;
     const { data, error } = await sb.rpc('equipe_lista', { p_negocio: S.biz.id });
     if (error) { console.warn('acessos', error); box.innerHTML = '<p class="muted">Não consegui carregar agora.</p>'; return; }
-    box.innerHTML = data.map((x) => `<div class="com-row"><span><b>${esc(x.nome || x.email)}</b><small>${x.nome ? esc(x.email) + ' · ' : ''}${x.entrou ? 'tem acesso' : 'convite esperando'}</small></span>
+    box.innerHTML = data.map((x) => `<div class="com-row"><span><b>${esc(x.nome || x.email)}</b><small>${x.nome ? esc(x.email) + ' · ' : ''}${x.entrou ? 'tem acesso' : 'convite esperando'}</small>
+      <button type="button" class="link-btn" data-quem="${x.id}">${staffName(x.staff_id) ? `atende como ${esc(staffName(x.staff_id))}` : 'não atende'} · mudar</button></span>
       ${x.entrou ? '' : `<button type="button" class="btn small ghost" data-conv-de="${x.id}">Mandar</button>`}<button type="button" class="icon-btn" data-tira="${x.id}" aria-label="Tirar o acesso de ${esc(x.nome || x.email)}">✕</button></div>`).join('') || '<p class="muted">Só você, por enquanto.</p>';
     $$('[data-conv-de]', box).forEach((el) => { el.onclick = () => sendInvite(data.find((x) => x.id === el.dataset.convDe)); });
+    $$('[data-quem]', box).forEach((el) => { el.onclick = () => { const x = data.find((y) => y.id === el.dataset.quem);
+      sheet(x.nome || x.email, whoSelect(x.staff_id), { onSubmit: async (f) => { must(await sb.rpc('equipe_ligar', { p_negocio: S.biz.id, p_id: x.id, p_staff: f.get('staff') || null })); toast('Salvo. Vale quando a pessoa abrir o app de novo.', 'ok'); await drawAccess(box); } }); }; });
     $$('[data-tira]', box).forEach((el) => { el.onclick = () => { const x = data.find((y) => y.id === el.dataset.tira); if (confirm(x.entrou ? `Tirar o acesso de ${x.nome || x.email}? A pessoa para de ver a agenda na hora.` : `Cancelar o convite de ${x.nome || x.email}?`)) busy(el, async () => { must(await sb.rpc('equipe_tirar', { p_negocio: S.biz.id, p_id: x.id })); toast(x.entrou ? 'Acesso tirado.' : 'Convite cancelado.', 'ok'); await drawAccess(box); }); }; });
   }
+  const whoSelect = (sel) => `<label>Essa pessoa é quem na agenda?<select name="staff"><option value="">Não atende (recepção)</option>${S.staff.filter((p) => p.active || p.id === sel).map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      <p class="hint">Quem atende abre o app na própria agenda e vê a própria comissão, se tiver uma cadastrada.</p>`;
   function giveAccess(box) {
     sheet('Dar acesso a alguém', `<p>A pessoa entra com o próprio e-mail e senha. Ela vê a agenda, os clientes e as conversas, marca e recebe pagamento.</p>
-      <p>Ela <b>não vê</b> o caixa, o relatório, os gastos nem as comissões, e não muda os ajustes.</p>
+      <p>Ela <b>não vê</b> o caixa, o relatório, os gastos nem a comissão dos outros, e não muda os ajustes.</p>
       <label>Nome<input name="nome" maxlength="60" required placeholder="Ex.: Bia"></label>
-      <label>E-mail da pessoa<input name="email" type="email" inputmode="email" autocomplete="off" maxlength="120" required placeholder="bia@email.com"></label>`, { submitText: 'Criar convite', onSubmit: async (f) => {
+      <label>E-mail da pessoa<input name="email" type="email" inputmode="email" autocomplete="off" maxlength="120" required placeholder="bia@email.com"></label>
+      ${whoSelect('')}`, { submitText: 'Criar convite', onSubmit: async (f) => {
       const x = { nome: String(f.get('nome')).trim(), email: String(f.get('email')).trim().toLowerCase() };
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x.email)) throw new Error('Confira o e-mail.');
-      must(await sb.rpc('equipe_convidar', { p_negocio: S.biz.id, p_email: x.email, p_nome: x.nome }));
+      must(await sb.rpc('equipe_convidar', { p_negocio: S.biz.id, p_email: x.email, p_nome: x.nome, p_staff: f.get('staff') || null }));
       drawAccess(box).catch(fatal);
       sendInvite(x);
       return false;
@@ -4829,6 +5386,38 @@
     $('#invCopy', form).onclick = async () => { try { await navigator.clipboard.writeText(msg); toast('Convite copiado ✅', 'ok'); } catch { toast('Não consegui copiar. Toque e segure no texto para copiar.', 'warn'); } };
   }
 
+  // ---------- Cartaz com o QR code do link (23/12). O desenho está em qr.js, que só carrega aqui.
+  let qrPronto;
+  const loadQr = () => (qrPronto ||= new Promise((ok, fail) => { const s = document.createElement('script'); s.src = new URL('qr.js?v=' + (APP_V || '1'), APP_BASE).href; s.onload = ok; s.onerror = () => { qrPronto = null; s.remove(); fail(new Error('Sem internet. Tente de novo.')); }; document.head.append(s); }));
+  /** Botões do link de uma pessoa: na ficha dela e nos Ajustes de quem é da equipe. */
+  const staffLinkHtml = (p, titulo) => `<div class="own-link"><p class="label">${esc(titulo)}</p><p class="hint">Quem abre vê só os serviços e os horários de ${esc(p.name)}. Bom para o Instagram de quem atende.</p>
+    <div class="link-actions"><button type="button" class="btn small" data-slink="copia">Copiar link</button><button type="button" class="btn small" data-slink="qr">QR code</button></div></div>`;
+  function bindStaffLink(root, p) {
+    $('[data-slink=copia]', root)?.addEventListener('click', () => copyText(staffUrl(p)));
+    $('[data-slink=qr]', root)?.addEventListener('click', (e) => busy(e.currentTarget, () => openPoster(p)));
+  }
+  const copyText = async (url) => { try { await navigator.clipboard.writeText(url); toast('Link copiado ✅', 'ok'); } catch { prompt('Copie o link:', url); } };
+  /** p = a pessoa, quando o cartaz é do link dela. */
+  async function openPoster(p = null) {
+    if (!S.biz.booking_link_enabled) throw new Error('Ligue o link primeiro: marque "Deixar clientes marcarem pelo link" e salve.');
+    await loadQr();
+    const form = sheet(p ? `Cartaz de ${p.name}` : 'Cartaz para a recepção', `<canvas id="poster" class="poster" role="img" aria-label="Cartaz com o QR code do seu link"></canvas>
+      <div class="stack"><button type="button" class="btn primary block" id="posSave">${navigator.canShare ? 'Salvar ou mandar a imagem' : 'Baixar a imagem'}</button>
+      ${matchMedia('(hover: hover)').matches ? '<button type="button" class="btn ghost block" id="posPrint">Imprimir</button>' : ''}</div>
+      <p class="hint">Imprima em A4 ou A5 e teste com a câmera antes de colar. Se você mudar o endereço do link, este código para de funcionar: imprima outro.</p>`);
+    const cv = $('#poster', form);
+    window.entrePoster(cv, p ? { nome: S.biz.name, url: staffUrl(p), com: p.name } : { nome: S.biz.name, url: bookingUrl(S.biz.booking_slug) });
+    $('#posSave', form).onclick = (e) => busy(e.currentTarget, async () => {
+      const blob = await new Promise((ok) => { cv.toBlob(ok, 'image/png'); }), file = new File([blob], `cartaz-${S.biz.booking_slug}${p ? '-' + slugify(p.name) : ''}.png`, { type: 'image/png' });
+      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }).catch((err) => { if (err.name !== 'AbortError') throw err; }); return; }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); toast('Imagem baixada ✅', 'ok');
+    });
+    $('#posPrint', form)?.addEventListener('click', () => {
+      const w = window.open('', '_blank'); if (!w) return toast('O navegador não deixou abrir a impressão. Baixe a imagem e imprima por ela.', 'warn');
+      w.document.title = 'Cartaz'; const i = w.document.createElement('img'); i.style.cssText = 'display:block;width:100%;max-height:100vh;object-fit:contain'; w.document.body.style.margin = '0'; i.onload = () => { w.focus(); w.print(); }; i.src = cv.toDataURL('image/png'); w.document.body.append(i);
+    });
+  }
+
   VIEWS.ajustes = async (opts = {}) => {
     await loadBizData();
     if (!isOwner()) { if (!stale(opts)) teamSettings(); return; }
@@ -4836,7 +5425,7 @@
     const open = (k) => (opts.open === k ? 'open' : '');
     const kindOpts = Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${b.kind === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('');
     const svcRows = S.services.map((s) => {
-      const who = S.links.filter((l) => l.service_id === s.id).map((l) => staffName(l.staff_id)).filter(Boolean);
+      const who = S.links.filter((l) => l.service_id === s.id).map((l) => { const n = staffName(l.staff_id), v = [l.price_cents != null ? brl(l.price_cents) : '', l.duration_min != null ? `${l.duration_min} min` : ''].filter(Boolean).join(', '); return n && v ? `${n} (${v})` : n; }).filter(Boolean);
       return `<button type="button" class="row ${s.active ? '' : 'inactive'}" data-svc="${s.id}"><span class="grow"><b>${esc(s.name)}</b>
         <small>${esc(brl(s.price_cents))} · ${s.duration_min} min${who.length ? ' · ' + esc(who.join(', ')) : ' · <span class="err">ninguém faz</span>'}</small></span>
         ${s.active ? '' : '<i class="chip muted">Desativado</i>'}<b class="go">›</b></button>`;
@@ -4917,10 +5506,10 @@
           <label class="switch"><input type="checkbox" id="tapToggle" ${tapOn() ? 'checked' : ''}><span>Som e vibração ao tocar (neste aparelho)</span></label>
           <label>Seu nome (aparece em "Bom dia, …")<input name="owner_name" maxlength="60" value="${esc(b.owner_name || '')}" placeholder="Ex.: Ana"></label>
           <p class="label">Logo do negócio (aparece no topo)</p>
-          <div class="img-pick"><span class="thumb" id="logoThumb"></span><div class="grow"><input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp">
+          <div class="img-pick"><span class="thumb" id="logoThumb"></span><div class="grow"><input type="file" id="logoFile" aria-label="Escolher a logo" accept="image/png,image/jpeg,image/webp">
             ${b.logo_url ? '<button type="button" class="btn small ghost" id="logoDel">Tirar a logo</button>' : ''}</div></div>
           <p class="label">Foto de capa (aparece no Início)</p>
-          <div class="img-pick"><span class="thumb wide" id="coverThumb"></span><div class="grow"><input type="file" id="coverFile" accept="image/png,image/jpeg,image/webp">
+          <div class="img-pick"><span class="thumb wide" id="coverThumb"></span><div class="grow"><input type="file" id="coverFile" aria-label="Escolher a foto de capa" accept="image/png,image/jpeg,image/webp">
             ${b.cover_url ? '<button type="button" class="btn small ghost" id="coverDel">Tirar a capa</button>' : ''}</div></div>
           <button type="submit" class="btn primary block">Salvar aparência</button>
         </form>
@@ -4934,6 +5523,7 @@
           ${b.booking_slug ? `<div class="link-box">${esc(bookingUrl(b.booking_slug))}</div>
             <div class="link-actions"><button type="button" class="btn small" id="linkCopy">Copiar link</button>
             ${navigator.share ? '<button type="button" class="btn small" id="linkShare">Compartilhar</button>' : ''}
+            <button type="button" class="btn small" id="linkQr">QR code</button>
             <a class="btn small ghost" target="_blank" rel="noopener" href="${esc(bookingUrl(b.booking_slug))}">Abrir</a></div>
             ${b.booking_link_enabled ? '' : '<p class="banner warn">O link está <b>desligado</b>: quem abrir vê um aviso. Marque a opção acima e salve para ligar.</p>'}` : ''}
           <p class="label">Fotos dos seus trabalhos <span class="muted small">(aparecem na sua página · até 12)</span></p>
@@ -4947,7 +5537,8 @@
         <p class="hint">A secretária só oferece serviços <b>ativos</b> e só informa os preços que estão aqui.</p>
         <div class="list">${svcRows || '<p class="muted">Nenhum serviço.</p>'}</div>
         <div class="svc-actions"><button type="button" class="btn primary" id="readMenu">${CAM} Foto da tabela de preços</button>
-          <button type="button" class="btn ghost" id="addSvc">+ Novo serviço</button></div>
+          <button type="button" class="btn ghost" id="addSvc">+ Novo serviço</button>
+          ${S.services.some((s) => s.active && s.price_cents > 0) ? '<button type="button" class="btn ghost" id="raiseSvc">Reajustar preços</button>' : ''}</div>
       </details>
       <details class="card set-page" ${sec('horarios')}><summary>Horário de funcionamento</summary>
         <form id="hoursForm">${WEEK_ORDER.map(hoursRow).join('')}
@@ -4957,11 +5548,12 @@
         <div class="list">${S.staff.map((p) => `<div class="row static ${p.active ? '' : 'inactive'}"><span class="avatar">${esc(initials(p.name))}</span>
           <span class="grow"><b>${esc(p.name)}</b><small>${S.links.filter((l) => l.staff_id === p.id).length} serviço(s)${p.commission_pct != null ? ` · comissão ${esc(String(Number(p.commission_pct)).replace('.', ','))}%` : ''}</small>${workSummary(p) ? `<small>${esc(workSummary(p))}</small>` : ''}</span>
           <button type="button" class="btn small ghost" data-staff-edit="${p.id}">Editar</button></div>`).join('') || '<p class="muted">Ninguém cadastrado.</p>'}</div>
-        <form id="addStaff" class="inline"><input name="name" placeholder="Nome de quem atende" maxlength="60" required><button class="btn" type="submit">Adicionar</button></form>
+        <form id="addStaff" class="inline"><input name="name" aria-label="Nome de quem atende" placeholder="Nome de quem atende" maxlength="60" required><button class="btn" type="submit">Adicionar</button></form>
         <h4 class="mt">Quem entra no app</h4>
-        <p class="hint">Cada pessoa com o próprio login. Quem é da equipe não vê o caixa, o relatório, os gastos nem as comissões.</p>
+        <p class="hint">Cada pessoa com o próprio login. Quem é da equipe não vê o caixa, o relatório, os gastos nem a comissão dos outros.</p>
         <div class="com-list" id="acessos"><p class="muted">Carregando…</p></div>
-        <button type="button" class="btn ghost block" id="darAcesso">+ Dar acesso a alguém</button>
+        <div class="stack"><button type="button" class="btn ghost block" id="darAcesso">+ Dar acesso a alguém</button>
+        <button type="button" class="btn ghost block" id="verMudou">Ver o que a equipe mudou</button></div>
       </details>
       <details class="card set-page" ${sec('negocio')}><summary>Dados do negócio e da secretária</summary>
         <form id="bizForm" data-part="${page === 'secretaria' ? 'secretaria' : 'negocio'}">
@@ -4989,6 +5581,8 @@
           <p class="hint">A secretária lê isto como instrução. Escreva como você explicaria para uma recepcionista nova.</p>
           <label class="switch"><input type="checkbox" name="auto_confirm" ${b.auto_confirm ? 'checked' : ''}><span>Confirmar automaticamente os horários marcados pela secretária</span></label>
           <p class="hint">Desligado: a secretária cria um <b>pedido</b> e você confirma aqui. Ligado: já fica confirmado.</p>
+          <label>Quem falta muito espera a sua confirmação<select name="noshow_limit">${[['', 'Não usar'], [2, 'A partir de 2 faltas'], [3, 'A partir de 3 faltas'], [4, 'A partir de 4 faltas']].map(([k, t]) => `<option value="${k}" ${(b.noshow_limit || '') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          <p class="hint">Conta as faltas dos últimos 12 meses. Dá para mudar a regra de uma pessoa na ficha dela.</p>
           <label class="switch"><input type="checkbox" name="health_business" ${b.health_business ? 'checked' : ''}><span>É serviço de saúde (a secretária nunca dá orientação de saúde)</span></label>
           <div class="two">
             <label>Intervalo da agenda<select name="slot_minutes">${[10, 15, 20, 30, 60].map((m) => `<option value="${m}" ${b.slot_minutes === m ? 'selected' : ''}>${m} min</option>`).join('')}</select></label>
@@ -5006,7 +5600,8 @@
         <form id="avisoForm">
           <p class="hint">O Entre avisa você quando um cliente pede horário, cancela ou quer falar com você.${b.plan === 'max' ? ' Às 20h chega um resumo do dia.' : ''}</p>
           ${b.plan === 'max' ? `<label class="switch"><input type="checkbox" name="notify_push" ${b.notify_push !== false ? 'checked' : ''}><span>Notificação no celular</span></label>
-          <div id="pushBox" class="push-box" style="margin:0 0 14px"></div>` : ''}
+          <div id="pushBox" class="push-box" style="margin:0 0 14px"></div>
+          <p class="hint">Quem é da equipe também pode receber, só dos próprios horários. Cada pessoa liga nos Ajustes dela.</p>` : ''}
           <label class="switch"><input type="checkbox" name="notify_whatsapp" ${b.notify_whatsapp !== false ? 'checked' : ''}><span>Mensagem no meu WhatsApp</span></label>
           <p class="hint">${b.owner_whatsapp ? `Vai para ${esc(phoneText(b.owner_whatsapp))}. Para trocar, veja em Dados do negócio. ${mesmoNumero(b.owner_whatsapp, b.wa_display_phone) ? '<span class="err">É o mesmo número da secretária, e o WhatsApp não manda mensagem para ele mesmo.</span> Para receber avisos, coloque outro número em Dados do negócio.' : waState(b) === 'connected' ? 'O WhatsApp só entrega se você escreveu para o número do negócio nas últimas 24 horas.' : 'Começa a chegar quando o WhatsApp do negócio for conectado.'}` : '<span class="err">Falta o seu número.</span> Coloque em Dados do negócio › Seu WhatsApp.'}</p>
           ${b.plan === 'max' ? `<label class="switch"><input type="checkbox" name="notify_daily" ${b.notify_daily !== false ? 'checked' : ''}><span>Resumo do dia às 20h</span></label>
@@ -5049,6 +5644,7 @@
     $$('details.set-page > summary', v).forEach((s) => { s.addEventListener('click', (e) => e.preventDefault()); });
     bindBizSel();
     if (page === 'equipe') drawAccess($('#acessos', v)).catch(fatal);
+    $('#verMudou', v).onclick = (e) => busy(e.currentTarget, openTeamLog);
     $('#darAcesso', v).onclick = () => giveAccess($('#acessos', v));
     // ---- Aparência: prévia ao vivo; só fica salvo ao tocar em "Salvar aparência"
     bindConnect($('#connectBox', v));
@@ -5056,7 +5652,7 @@
     if (page === 'whatsapp') bindWaBox();
     const avForm = $('#avisoForm');
     drawPushBox($('#pushBox', v));
-    $('#avisoMax', v)?.addEventListener('click', () => planSheet());
+    $('#avisoMax', v)?.addEventListener('click', () => planSheet('max'));
     avForm.onsubmit = async (e) => {
       e.preventDefault();
       await busy($('button[type=submit]', avForm), async () => {
@@ -5152,11 +5748,8 @@
         toast('Foto tirada.', 'ok');
       });
     });
-    const copyLink = async () => {
-      const url = bookingUrl(S.biz.booking_slug);
-      try { await navigator.clipboard.writeText(url); toast('Link copiado ✅', 'ok'); } catch { toast('Não consegui copiar. Toque e segure no link para copiar.', 'warn'); }
-    };
-    $('#linkCopy')?.addEventListener('click', copyLink);
+    $('#linkCopy')?.addEventListener('click', () => copyText(bookingUrl(S.biz.booking_slug)));
+    $('#linkQr')?.addEventListener('click', (e) => busy(e.currentTarget, () => openPoster()));
     $('#linkShare')?.addEventListener('click', () => {
       navigator.share({ title: S.biz.name, text: `Agende seu horário em ${S.biz.name}:`, url: bookingUrl(S.biz.booking_slug) }).catch(() => { /* cancelou */ });
     });
@@ -5165,6 +5758,7 @@
     for (const [id, fn] of [['#dlCli', downloadClients], ['#dlBook', downloadBookings]]) $(id, v)?.addEventListener('click', (e) => busy(e.currentTarget, fn));
     bindAccount();
     $('#addSvc').onclick = () => editService(null);
+    $('#raiseSvc')?.addEventListener('click', openRaise);
     $('#readMenu').onclick = () => openMenuReader();
     $$('[data-svc]', v).forEach((x) => { x.onclick = () => editService(x.dataset.svc); });
     $$('[data-staff-edit]', v).forEach((x) => { x.onclick = () => editStaff(x.dataset.staffEdit); });
@@ -5229,13 +5823,15 @@
       const review = reviewLink(f.get('review_url'));
       if (review === null) return toast('Esse link não é do Google. No Google, toque em "Pedir avaliações" e copie o link de lá.', 'bad');
       if (pixKey && pixCity.length < 2) return toast('Escreva a cidade do Pix (o banco pede).', 'bad');
+      const zap = phoneDigits(f.get('owner_whatsapp')); // errado, os avisos do dono iam para o número de outra pessoa ou para lugar nenhum
+      if (String(f.get('owner_whatsapp') || '').trim() && !/^55\d{10,11}$/.test(zap)) return toast('Confira o seu WhatsApp: DDD e número, por exemplo (11) 91234-5678.', 'bad');
       await busy($('button[type=submit]', e.target), async () => {
         must(await sb.from('businesses').update({
           pix_key: pixKey || null, pix_city: pixKey ? pixCity : null, ...(review !== (b.review_url || '') ? { review_url: review || null } : {}), ...dep,
           name: String(f.get('name')).trim(), kind: String(f.get('kind')), address: String(f.get('address')).trim(),
-          owner_whatsapp: phoneDigits(f.get('owner_whatsapp')), policy: String(f.get('policy')).trim(),
+          owner_whatsapp: zap, policy: String(f.get('policy')).trim(),
           extra_info: String(f.get('extra_info')).trim(), tone: String(f.get('tone')).replace(/\s*[\r\n]+\s*/g, ' ').trim() || 'simpática, educada e objetiva',
-          auto_confirm: !!f.get('auto_confirm'), health_business: !!f.get('health_business'),
+          auto_confirm: !!f.get('auto_confirm'), noshow_limit: Number(f.get('noshow_limit')) || null, health_business: !!f.get('health_business'),
           slot_minutes: Number(f.get('slot_minutes')), min_notice_minutes: Number(f.get('min_notice_minutes')), days_ahead: days,
         }).eq('id', b.id));
         await reloadBiz();
@@ -5246,20 +5842,68 @@
     };
   };
 
+  // ---------- Reajuste de preços (23/12): todos de uma vez, com a conta na tela antes de salvar.
+  /** Preço novo: porcentagem e arredondamento (em centavos; 1 = sem arredondar). Nunca fica menor que R$ 1. */
+  /** Aumento nunca baixa o preço, e desconto nunca sobe: R$ 11 com 10%, arredondado para R$ 5, dava R$ 10. */
+  const newPrice = (c, pct, passo) => { const n = Math.max(100, Math.round((c * (100 + pct)) / 100 / passo) * passo); return pct > 0 ? Math.max(c, n) : pct < 0 ? Math.min(c, n) : n; };
+  function openRaise() {
+    // k = nome do campo; sid = preço próprio de uma pessoa nesse serviço
+    const l = S.services.filter((s) => s.active).flatMap((s) => [...(s.price_cents > 0 ? [{ k: s.id, id: s.id, nome: s.name, de: s.price_cents }] : []),
+      ...S.links.filter((x) => x.service_id === s.id && x.price_cents > 0 && S.staff.some((p) => p.id === x.staff_id && p.active)).map((x) => ({ k: `${s.id}_${x.staff_id}`, id: s.id, sid: x.staff_id, nome: `${s.name} com ${staffName(x.staff_id)}`, de: x.price_cents }))]);
+    /** Só muda o preço que ainda é o que estava na tela. */
+    const grava = async (x, de, para) => must(await (x.sid ? sb.from('staff_services').update({ price_cents: para }).eq('service_id', x.id).eq('staff_id', x.sid) : sb.from('services').update({ price_cents: para }).eq('id', x.id)).eq('price_cents', de).select(x.sid ? 'staff_id' : 'id')).length > 0;
+    const agora = (x) => (x.sid ? S.links.find((y) => y.service_id === x.id && y.staff_id === x.sid) : S.services.find((s) => s.id === x.id))?.price_cents;
+    if (!l.length) return toast('Nenhum serviço ativo tem preço para reajustar.', 'warn');
+    const mudados = []; // tudo o que já mudou nesta janela: se a internet cair no meio e a pessoa salvar de novo, o "Voltar" leva os dois pedaços
+    let ult = null; try { ult = JSON.parse(store.get('reajuste.' + S.biz.id) || 'null'); } catch { /* guardado estragado: sem desfazer */ }
+    const volta = ult && Date.now() - ult.em < 7 * 864e5 ? ult.itens.filter((x) => agora(x) === x.para) : [];
+    const form = sheet('Reajustar preços', `${volta.length ? `<p class="banner">Último reajuste: ${esc(whenLabel(new Date(ult.em).toISOString()))}. <button type="button" class="link-btn" id="rjUndo">Voltar ${volta.length === 1 ? '1 preço' : `${volta.length} preços`}</button></p>` : ''}
+      <div class="two"><label>Aumento (%)<input name="pct" inputmode="decimal" maxlength="6" value="10" autocomplete="off"></label>
+        <label>Arredondar<select name="passo"><option value="100">para R$ 1</option><option value="500">para R$ 5</option><option value="1">não arredondar</option></select></label></div>
+      <div class="com-list" id="rjList"></div>
+      <p class="hint">Vale na hora para a secretária, o link e o app. O que já está marcado continua com o preço antigo. Serviço "sob consulta" não muda.</p>`, { submitText: 'Salvar preços novos', onSubmit: async (f) => {
+      const muda = l.map((s) => ({ ...s, para: f.get('on_' + s.k) ? parseMoney(f.get('v_' + s.k)) : s.de }));
+      const ruim = muda.find((x) => !x.para); if (ruim) throw new Error(`Confira o preço de ${ruim.nome}.`);
+      const vai = muda.filter((x) => x.para !== x.de); if (!vai.length) throw new Error('Nenhum preço mudou.');
+      const feito = [];
+      try { for (const x of vai) { if (await grava(x, x.de, x.para)) feito.push(x); } } finally { mudados.push(...feito); if (feito.length) store.set('reajuste.' + S.biz.id, JSON.stringify({ em: Date.now(), itens: mudados.map(({ id, sid, de, para }) => ({ id, sid, de, para })) })); }
+      await loadBizData(); go('ajustes', { quiet: true, open: 'servicos' });
+      const falta = vai.length - feito.length; toast(`${feito.length === 1 ? '1 preço mudou' : `${feito.length} preços mudaram`} ✅${falta ? ` · ${falta} já ${falta === 1 ? 'tinha' : 'tinham'} sido alterado${falta === 1 ? '' : 's'}: confira.` : ''}`, falta ? 'warn' : 'ok');
+    } });
+    const conta = () => {
+      const pct = Number(String(form.pct.value).replace('%', '').replace(',', '.').trim()), ok = Number.isFinite(pct) && pct >= -90 && pct <= 300, passo = Number(form.passo.value);
+      $('#rjList', form).innerHTML = l.map((s) => { const n = ok ? newPrice(s.de, pct, passo) : s.de; return `<div class="com-row rj"><label class="switch"><input type="checkbox" name="on_${s.k}" checked><span>${esc(s.nome)}<small>hoje ${esc(brl(s.de))}</small></span></label><input name="v_${s.k}" inputmode="decimal" maxlength="10" value="${esc(centsIn(n))}" aria-label="Preço novo de ${esc(s.nome)}"></div>`; }).join('');
+    };
+    form.pct.oninput = conta; form.passo.onchange = conta; conta();
+    $('#rjUndo', form)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      if (!confirm(`Voltar ${volta.length === 1 ? 'esse preço' : `esses ${volta.length} preços`} para o que era antes?`)) return;
+      for (const x of volta) await grava(x, x.para, x.de);
+      store.set('reajuste.' + S.biz.id, ''); await loadBizData(); closeSheet(); toast('Preços de antes de volta ✅', 'ok'); go('ajustes', { quiet: true, open: 'servicos' });
+    }));
+  }
+
   function editService(id) {
+    let feito = null; // serviço novo que já foi gravado nesta janela
     const s = S.services.find((x) => x.id === id) || { name: '', price_cents: null, duration_min: 60, return_days: null, notes: '', active: true };
     const linked = id ? S.links.filter((l) => l.service_id === id).map((l) => l.staff_id) : S.staff.filter((p) => p.active).map((p) => p.id);
     const price = s.price_cents == null ? '' : (s.price_cents / 100).toFixed(2).replace('.', ',');
-    sheet(id ? 'Editar serviço' : 'Novo serviço', `
+    const meus = id ? S.links.filter((l) => l.service_id === id && (l.price_cents != null || l.duration_min != null)) : []; // quem tem preço ou tempo próprio
+    const form = sheet(id ? 'Editar serviço' : 'Novo serviço', `
       <label>Nome<input name="name" value="${esc(s.name)}" required maxlength="80"></label>
       <div class="two">
         <label>Preço (R$)<input name="price" inputmode="decimal" value="${esc(price)}" placeholder="vazio = sob consulta"></label>
         <label>Duração (min)<input name="duration" type="number" min="5" max="600" step="5" value="${s.duration_min}" required></label>
       </div>
+      <label>Intervalo depois (min)<input name="buffer" type="number" inputmode="numeric" min="0" max="120" step="1" value="${s.buffer_min || 0}"></label>
+      <p class="hint">Para limpar, arrumar ou descansar. O cliente não vê: a secretária e o link só não oferecem o horário logo em seguida.</p>
+      ${S.services.length > 1 ? '<label class="switch"><input type="checkbox" name="bufAll"><span>Usar esse intervalo em todos os serviços</span></label>' : ''}
       <label>Retorno sugerido (dias)<input name="return_days" type="number" min="1" max="365" value="${s.return_days ?? ''}" placeholder="Ex.: 21 para unha"></label>
       <p class="hint">Usado em Clientes › "Chamar de volta".</p>
       <label>Observações para a secretária<textarea name="notes" rows="2" maxlength="500" placeholder="Ex.: inclui esmaltação; trazer cabelo lavado">${esc(s.notes)}</textarea></label>
       <fieldset><legend>Quem faz</legend>${S.staff.filter((p) => p.active || linked.includes(p.id)).map((p) => `<label class="switch"><input type="checkbox" name="staff" value="${p.id}" ${linked.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('') || '<p class="muted">Cadastre quem atende em "Quem atende".</p>'}</fieldset>
+      ${S.staff.filter((p) => p.active).length > 1 || S.staff.some((p) => p.active && meus.some((l) => l.staff_id === p.id)) ? `<details class="own" ${meus.length ? 'open' : ''}><summary>Preço ou tempo diferente por pessoa</summary>
+        <p class="hint">Deixe vazio para usar o preço e o tempo do serviço.</p>
+        ${S.staff.filter((p) => p.active).map((p) => { const k = meus.find((l) => l.staff_id === p.id); return `<div class="own-row" data-own="${p.id}"><b>${esc(p.name)}</b><label>R$<input name="op_${p.id}" inputmode="decimal" maxlength="10" value="${esc(centsIn(k?.price_cents))}" aria-label="Preço com ${esc(p.name)}"></label><label>min<input name="od_${p.id}" type="number" inputmode="numeric" min="5" max="600" step="1" value="${k?.duration_min ?? ''}" aria-label="Minutos com ${esc(p.name)}"></label></div>`; }).join('')}</details>` : ''}
       <label class="switch"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}><span>Ativo (a secretária oferece)</span></label>`,
     { onSubmit: async (f) => {
       const raw = String(f.get('price') || '').trim().replace(/[^\d,.]/g, '');
@@ -5271,21 +5915,41 @@
       }
       const dur = parseInt(f.get('duration'), 10);
       if (!(dur >= 5 && dur <= 600)) throw new Error('Duração entre 5 e 600 minutos.');
+      const buf = parseInt(f.get('buffer') || '0', 10);
+      if (!(buf >= 0 && buf <= 120)) throw new Error('Intervalo de 0 a 120 minutos.');
       const ret = parseInt(f.get('return_days'), 10);
-      const row = { name: String(f.get('name')).trim(), price_cents: cents, duration_min: dur, return_days: ret > 0 ? ret : null, notes: String(f.get('notes') || '').trim(), active: !!f.get('active') };
+      const row = { name: String(f.get('name')).trim(), price_cents: cents, duration_min: dur, buffer_min: buf, return_days: ret > 0 ? ret : null, notes: String(f.get('notes') || '').trim(), active: !!f.get('active') };
       const staffIds = f.getAll('staff').map(String);
+      const own = staffIds.map((sid) => {
+        // Sem o campo na tela (de férias, ou era a única ativa), o preço e o tempo dela ficam como estão. Antes, salvar qualquer coisa no serviço apagava os dois.
+        if (!f.has('op_' + sid)) { const k = (id && S.links.find((l) => l.service_id === id && l.staff_id === sid)) || {}; return { sid, price_cents: k.price_cents ?? null, duration_min: k.duration_min ?? null }; }
+        const bruto = String(f.get('op_' + sid) ?? '').trim(), p = bruto ? parseMoney(bruto) : null, m = String(f.get('od_' + sid) ?? '').trim(), t = m ? Number(m) : null;
+        if (bruto && p == null) throw new Error(`Confira o preço com ${staffName(sid)}, por exemplo 80 ou 80,50.`);
+        if (m && !(Number.isInteger(t) && t >= 5 && t <= 600)) throw new Error(`O tempo com ${staffName(sid)} precisa ser de 5 a 600 minutos.`);
+        return { sid, price_cents: p === cents ? null : p, duration_min: t === dur ? null : t }; // igual ao do serviço não é próprio: segue o serviço se ele mudar
+      });
       if (row.active && !staffIds.length) throw new Error('Marque quem faz esse serviço (senão a secretária não consegue marcar).');
-      const saved = id
-        ? must(await sb.from('services').update(row).eq('id', id).select().single())
+      const refaz = !id && feito; // caiu a internet antes de gravar quem faz: tocar de novo termina o mesmo serviço, não cria outro (23/12)
+      const saved = id || refaz
+        ? must(await sb.from('services').update(row).eq('id', id || refaz).select().single())
         : must(await sb.from('services').insert({ ...row, business_id: S.biz.id }).select().single());
+      if (!id) feito = saved.id;
+      if (f.get('bufAll')) must(await sb.from('services').update({ buffer_min: buf }).eq('business_id', S.biz.id));
       // Grava só a diferença (primeiro inclui, depois tira): uma falha no meio não deixa o serviço sem ninguém.
-      const had = id ? S.links.filter((l) => l.service_id === id).map((l) => l.staff_id) : [];
+      const had = id ? S.links.filter((l) => l.service_id === id).map((l) => l.staff_id) : refaz ? must(await sb.from('staff_services').select('staff_id').eq('service_id', saved.id)).map((l) => l.staff_id) : [];
       const addIds = staffIds.filter((sid) => !had.includes(sid));
       if (addIds.length) must(await sb.from('staff_services').insert(addIds.map((sid) => ({ staff_id: sid, service_id: saved.id }))));
       for (const sid of had.filter((x) => !staffIds.includes(x))) must(await sb.from('staff_services').delete().eq('service_id', saved.id).eq('staff_id', sid));
+      for (const o of own) {
+        const k = (id && S.links.find((l) => l.service_id === id && l.staff_id === o.sid)) || {};
+        if ((k.price_cents ?? null) !== o.price_cents || (k.duration_min ?? null) !== o.duration_min) must(await sb.from('staff_services').update({ price_cents: o.price_cents, duration_min: o.duration_min }).eq('service_id', saved.id).eq('staff_id', o.sid));
+      }
       toast('Serviço salvo ✅', 'ok');
       go('ajustes', { quiet: true, open: 'servicos' });
     } });
+    const caixas = $$('[name=staff]', form);
+    const soQuemFaz = () => $$('[data-own]', form).forEach((x) => { x.hidden = !caixas.some((c) => c.value === x.dataset.own && c.checked); });
+    caixas.forEach((c) => c.addEventListener('change', soQuemFaz)); soQuemFaz();
   }
 
   function editStaff(id) {
@@ -5298,7 +5962,8 @@
       <label>Quando atende<select name="wh"><option value="">Todo o horário do negócio</option><option value="1" ${proprio ? 'selected' : ''}>Só alguns dias ou horas</option></select></label>
       <div id="whBox" ${proprio ? '' : 'hidden'}>${WEEK_ORDER.filter((w) => doNegocio(w).length).map((w) => hoursRowOf(w, proprio ? workRanges(p, w).map(([opens, closes]) => ({ opens, closes })) : doNegocio(w), doNegocio(w))).join('')}</div>
       <label>Comissão <span class="muted small">(opcional)</span><span class="pct-in"><input name="pct" inputmode="decimal" maxlength="5" value="${p.commission_pct == null ? '' : esc(String(Number(p.commission_pct)).replace('.', ','))}" placeholder="Ex.: 40"><span>%</span></span></label>
-      <p class="hint">Quanto essa pessoa ganha de cada atendimento. O relatório do mês mostra quanto pagar. Deixe vazio se não tiver comissão.</p>`,
+      <p class="hint">Quanto essa pessoa ganha de cada atendimento. O relatório do mês mostra quanto pagar. Deixe vazio se não tiver comissão.</p>
+      ${linkOn() && p.active ? staffLinkHtml(p, 'Link só desta pessoa') : ''}`,
     { onSubmit: async (f) => {
       const raw = String(f.get('pct') || '').replace('%', '').replace(',', '.').trim();
       const pct = raw === '' ? null : Number(raw);
@@ -5315,6 +5980,7 @@
       go('ajustes', { quiet: true, open: 'equipe' });
     } });
     form.wh.onchange = () => { $('#whBox', form).hidden = !form.wh.value; };
+    bindStaffLink(form, p);
   }
 
   boot();
