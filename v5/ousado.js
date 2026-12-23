@@ -8,7 +8,7 @@ const entre=(a,v,b)=>Math.min(b,Math.max(a,v)), sorte=(a,b)=>a+Math.random()*(b-
 const peca=(tag,classe,pai)=>{const e=document.createElement(tag);e.className=classe;e.setAttribute('aria-hidden','true');pai?.append(e);return e};
 
 // Para desligar uma animação, apague o nome dela desta lista. "noite" e "saltam" dependem de "filme"
-const LIGADAS=['chuva','filme','noite','saltam','portas','giro','impacto','mascote','festa'];
+const LIGADAS=['chuva','filme','noite','saltam','portas','giro','impacto','mascote','festa','mes'];
 const liga=n=>LIGADAS.includes(n);
 raiz.classList.add('ousado',...LIGADAS.map(n=>'com-'+n));
 
@@ -224,6 +224,7 @@ if(liga('mascote')){
   ['#comparar',()=>um('.fones'),.5,0,124,74,null,[.5,.88]],
   ['#como',()=>celular.matches?um('.guia'):um('.fone'),.9,0,122,80,null,[.88,.03]],
   ['.max',()=>todos('.max .letra')[1]||um('.max h3'),celular.matches?1.1:.5,.27,190,86,()=>maxPronto],
+  ['.pro',()=>um('.pro h3'),.76,.55,140,88,null,[.8,.5],true],
   ['.resto',()=>um('.calc'),.93,0,120,0],
   ['#quiz',()=>um('#t-quiz'),.36,4.5,240,84,null,[.9,.02],true],
   ['#duvidas',()=>um('#t-duvidas'),.42,3.1,240,72,null,[.92,.2],true],

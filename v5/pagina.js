@@ -189,9 +189,9 @@ function calcula(){
  const frase=n===1?'1 atendimento de '+reais(preco)+' já paga o Max no mês.':n+' atendimentos de '+reais(preco)+' já pagam o Max no mês.';
  if(paga.textContent!==frase)paga.textContent=frase;
 }
-[cPreco,cPerde].forEach(i=>{
+function desliza(i,muda){
  const pinta=()=>i.style.setProperty('--p',(i.value-i.min)/(i.max-i.min)*100+'%');
- pinta();i.addEventListener('input',()=>{pinta();calcula()});
+ pinta();i.addEventListener('input',()=>{pinta();muda()});
  // No iPhone a bolinha só anda se o dedo cair em cima dela. Aqui vale tocar ou arrastar em qualquer ponto da linha.
  // Se o gesto era para rolar a página, o número volta ao que estava
  let x0=null, antes;
@@ -205,7 +205,32 @@ function calcula(){
  i.addEventListener('pointermove',e=>{if(x0!==null&&Math.abs(e.clientX-x0)>6)leva(e)});
  i.addEventListener('pointerup',e=>{if(x0!==null)leva(e);x0=null});
  i.addEventListener('pointercancel',()=>{x0=null;poe(antes)});
-});
+}
+[cPreco,cPerde].forEach(i=>desliza(i,calcula));
+
+// Pro e Start: quanto dura cada plano em um mês de 30 dias, com o mesmo movimento todo dia
+const cDia=um('#cDia'), folhas=todos('.folha'), cMes=um('#cMes');
+folhas.forEach(f=>f.querySelector('.dias').append(...Array.from({length:30},(_,i)=>{const d=document.createElement('i');d.textContent=i+1;d.style.setProperty('--i',i+1);return d})));
+um('.folhas').classList.add('pronta');
+function mede(){
+ const n=+cDia.value;
+ um('#oDia').textContent=n;cDia.setAttribute('aria-valuetext',n+' pessoas por dia');
+ // Dia em que as conversas do plano acabam, ou 0 quando duram o mês todo
+ const [pro,start]=folhas.map(f=>{
+  const dura=f.dataset.conversas/n, fim=dura>=30?0:Math.ceil(dura);
+  todos('i',f).forEach((d,i)=>{d.classList.toggle('foi',i<Math.floor(dura));d.classList.toggle('fim',i+1===fim&&fim>dura)});
+  f.classList.toggle('acaba',!!fim);f.classList.toggle('cedo',fim>0&&fim<=20);
+  f.style.setProperty('--fim',fim||30);f.style.setProperty('--f',dura%1*100+'%');
+  f.querySelector('.ate').textContent=fim?'Acaba no dia '+fim:'Vai até o fim do mês';
+  return fim;
+ });
+ const com='Com '+n+' pessoas por dia, ';
+ const frase=!start?com+'o Start também chega ao fim do mês. No Pro ainda sobram '+(600-30*n)+' conversas para quando o movimento crescer.'
+  :!pro?com+'as conversas do Start acabam no dia '+start+'. Depois disso, gente nova fica no app esperando você responder.'
+  :com+'até o Pro acaba antes, no dia '+pro+'. O Max vai até o fim do mês.';
+ if(cMes.textContent!==frase)cMes.textContent=frase;
+}
+desliza(cDia,()=>{um('.mes').classList.add('mexido');mede()});mede();
 const compara=um('.compara');
 compara.onclick=()=>compara.setAttribute('aria-expanded',um('#tudo').classList.toggle('aberto'));
 const maisDuvidas=um('.maisDuvidas');
@@ -217,7 +242,7 @@ maisDuvidas.onclick=()=>{
 // ---------- Quiz de 3 perguntas ----------
 // Não pode ser <form>: o entre.js usa o primeiro formulário da página como cadastro.
 const quiz=um('#perguntas'), passos=todos('fieldset',quiz), achou=um('#achou'), voltar=um('#qVoltar'), texto=um('#qPasso');
-const MENSAL={Start:69,Pro:99,Max:149}, MAIS={Start:'2,67',Pro:'1,67'};
+const MENSAL={Start:69,Pro:99,Max:149}, ATE5='O Start vai só até 5 pessoas por dia. Por R$\u00a01 a mais por dia, o Pro vai até 20 e deixa espaço para o movimento crescer.';
 let atual=0;
 function mostra(n,foco){
  atual=n;
@@ -232,8 +257,7 @@ function mostra(n,foco){
 }
 function resultado(){
  const [volume,aviso,ajuda]=passos.map(f=>f.querySelector(':checked').value).map((v,i)=>i?v==='sim':+v);
- const base=volume===5?'Start':volume===20?'Pro':'Max';
- const nome=aviso||ajuda?'Max':base;
+ const nome=aviso||ajuda||volume===33?'Max':'Pro';
  const motivos=[];
  if(volume===33)motivos.push('dá conta de cerca de 33 pessoas por dia');
  if(aviso)motivos.push('é o único com notificação no celular e resumo às\u00a020h');
@@ -241,10 +265,9 @@ function resultado(){
  um('#qNome').textContent=nome;um('#qPreco').textContent=reais(MENSAL[nome])+'/mês';
  um('#qPorque').textContent=nome==='Max'
   ?'O Max '+motivos.join(motivos.length===3?', ':' e ').replace(/, (?=[^,]*$)/,' e ')+'.'
-  :nome==='Pro'?'São 600 conversas por mês, o bastante para cerca de 20 pessoas por dia.':'São 150 conversas por mês, o bastante para cerca de 5 pessoas por dia.';
- // Quando o quiz indica Pro ou Start, o Max aparece logo abaixo, com a diferença por dia
- um('#qSubir').hidden=nome==='Max';
- if(nome!=='Max')um('#qMais').textContent='Por mais R$\u00a0'+MAIS[nome]+' por dia, leve o Max.';
+  :volume===5?ATE5:'São 600 conversas por mês, o bastante para cerca de 20 pessoas por dia.';
+ // Quando o quiz indica o Pro, o Max aparece logo abaixo. Quem recebe pouca gente também vê o Start
+ um('#qSubir').hidden=nome==='Max';um('#qStart').hidden=nome==='Max'||volume!==5;
  const ir=um('#qIr');ir.dataset.plan=nome;
  if(ir.textContent!=='Abrir meu teste')ir.textContent='Testar o '+nome;
 }
@@ -272,9 +295,12 @@ function mostraPreco(){
  const p=opcoes.find(i=>i.checked).dataset.plan;
  // O teste começa no plano marcado aqui. O cartão só entra depois, no app, se a pessoa quiser assinar
  depois.textContent=p==='Max'?'Sem cartão. Com o Max, você testa tudo. Se assinar depois, são '+reais(149)+' por mês.'
+  :p==='Start'?'Sem cartão. Se assinar depois, são '+reais(69)+' por mês. Por R$\u00a01 a mais por dia, o Pro tem 4 vezes mais conversas.'
   :'Sem cartão. Se assinar depois, são '+reais(MENSAL[p])+' por mês. Notificação no celular e resumo das 20h só entram no Max.';
 }
 opcoes.forEach(i=>i.addEventListener('change',mostraPreco));
+// Fora de useentre.com.br não dá para criar conta: em vez do formulário, a janela leva para o site oficial
+if(!um('#local').hidden)um('.agree').hidden=um('#send').hidden=true;
 function marca(){
  const p=(um('#plan').textContent.match(/Plano (Max|Pro|Start)/)||[])[1];
  // Botão sem plano ("Testar 7 dias grátis"): começa pelo Max, e a pessoa pode trocar ali mesmo
@@ -284,7 +310,7 @@ function marca(){
 new MutationObserver(()=>{
  if(!caixa.open)return;
  marca();
- (celular.matches?um('#title'):caixa.querySelector('#live:not([hidden]) input,#local:not([hidden]) input')).focus();
+ (celular.matches?um('#title'):caixa.querySelector('#live:not([hidden]) input,#local:not([hidden]) a')).focus();
 }).observe(caixa,{attributes:true,attributeFilter:['open']});
 const olhoSenha=um('.olho'), senha=um('input[name=senha]');
 const mostraSenha=v=>{senha.type=v?'text':'password';olhoSenha.textContent=v?'Esconder':'Mostrar';olhoSenha.setAttribute('aria-label',v?'Esconder a senha':'Mostrar a senha')};

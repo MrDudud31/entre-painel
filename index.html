@@ -25,12 +25,14 @@
 <link rel="preload" href="v5/gabarito.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="v5/celular.webp" as="image" type="image/webp" media="(max-width:760px)" fetchpriority="high">
 <script>document.documentElement.classList.add('js')</script>
-<link rel="stylesheet" href="v5/site.css">
-<link rel="stylesheet" href="v5/ousado.css">
+<link rel="stylesheet" href="v5/site.css?v=20261223b">
+<link rel="stylesheet" href="v5/ousado.css?v=20261223b">
+<!-- Cadastro ligado, igual ao que está no ar. Ele só cria conta em useentre.com.br; em outro endereço, a janela leva para lá -->
 <script>window.ENTRE_SIGNUP_READY=true;</script>
+<script>try{localStorage.removeItem('entre-preview-v4')}catch(e){}</script>
 <script defer src="v4/entre.js?v=20261221c"></script>
-<script defer src="v5/pagina.js"></script>
-<script defer src="v5/ousado.js"></script>
+<script defer src="v5/pagina.js?v=20261223b"></script>
+<script defer src="v5/ousado.js?v=20261223b"></script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Entre","url":"https://useentre.com.br/","applicationCategory":"BusinessApplication","operatingSystem":"Web","inLanguage":"pt-BR","description":"Secretária com IA que atende no WhatsApp e marca o horário para quem trabalha com hora marcada.","offers":[{"@type":"Offer","name":"Start","description":"Por mês, com 150 conversas","price":"69","priceCurrency":"BRL"},{"@type":"Offer","name":"Pro","description":"Por mês, com 600 conversas","price":"99","priceCurrency":"BRL"},{"@type":"Offer","name":"Max","description":"Por mês, com 1.000 conversas","price":"149","priceCurrency":"BRL"}]}</script>
 </head>
 <body>
@@ -234,22 +236,28 @@
 <p class="fine">Conta feita com os números que você colocar. Não é promessa de resultado.</p>
 </div>
 </div>
-<p class="soCel degrau">Do Pro para o Max são R$&nbsp;1,67 a mais por dia.</p>
 <div class="menores">
-<article data-cena><div class="topo"><h3>Pro</h3><div class="price">R$&nbsp;99<small>/mês</small></div></div>
-<p><b>600 conversas por mês.</b> Cerca de 20 pessoas por dia.</p>
-<div class="barra" aria-hidden="true"><i style="--q:.6"></i></div>
-<ul><li><svg aria-hidden="true"><use href="#sim"/></svg> Secretária, agenda, lembrete e pedidos no app</li><li class="falta"><i aria-hidden="true"></i>Sem notificação no celular nem resumo das 20h</li></ul>
-<p class="troca">Com R$&nbsp;1,67 a mais por dia, você leva o Max. Um atendimento de R$&nbsp;50 já paga essa diferença no mês.</p>
-<p class="soCel semIsso">600 conversas por mês. Sem notificação no celular nem resumo das 20h.</p>
-<button class="btn vazio" data-plan="Pro">Testar o Pro</button></article>
-<article data-cena><div class="topo"><h3>Start</h3><div class="price">R$&nbsp;69<small>/mês</small></div></div>
-<p><b>150 conversas por mês.</b> Cerca de 5 pessoas por dia.</p>
-<div class="barra" aria-hidden="true"><i style="--q:.15"></i></div>
-<ul><li><svg aria-hidden="true"><use href="#sim"/></svg> Secretária, agenda, lembrete e pedidos no app</li><li class="falta"><i aria-hidden="true"></i>Sem notificação no celular nem resumo das 20h</li></ul>
-<p class="troca">Cada conversa sai por R$&nbsp;0,46. No Max sai por R$&nbsp;0,15, e você leva mais de 6 vezes a quantidade.</p>
-<p class="soCel semIsso">150 conversas por mês. Sem notificação no celular nem resumo das 20h.</p>
-<button class="btn vazio" data-plan="Start">Testar o Start</button></article>
+<article class="pro" data-cena>
+<div class="proTexto">
+<h3>Pro</h3>
+<p class="proFrase">4 vezes mais conversas que o Start por R$&nbsp;1 a mais por dia</p>
+<p class="proQtd"><b data-conta="600">600</b> conversas por mês. No Start são 150.</p>
+<div class="proCompra"><div class="price">R$&nbsp;99<small>/mês</small></div>
+<div><button class="btn gold" data-plan="Pro">Testar o Pro</button><p class="risk">7 dias grátis, sem cartão</p></div></div>
+</div>
+<div class="mes" data-cena role="group" aria-label="Quanto tempo cada plano dura no mês">
+<label for="cDia"><span>Quantas pessoas chamam você por dia?</span><output id="oDia" aria-live="off">10</output></label>
+<input type="range" id="cDia" min="3" max="33" value="10" aria-valuetext="10 pessoas por dia">
+<div class="folhas" aria-hidden="true">
+<div class="folha" data-conversas="600"><p><b>Pro</b><span class="ate">Vai até o fim do mês</span></p><div class="dias"></div></div>
+<div class="folha start" data-conversas="150"><p><b>Start</b><span class="ate">Acaba no dia 15</span></p><div class="dias"></div><span class="oi">Oi, tem horário?</span><span class="oi dois">Alguém aí?</span></div>
+</div>
+<p id="cMes" role="status">Com 10 pessoas por dia, as conversas do Start acabam no dia 15. Depois disso, gente nova fica no app esperando você responder.</p>
+<p class="fine">Conta de 30 dias, com o mesmo movimento todo dia. Quando o plano acaba, a secretária ainda atende 10% a mais. No dia 1, a contagem zera.</p>
+</div>
+<div class="proMax"><p>Notificação no celular e resumo das 20h só tem no Max, por R$&nbsp;1,67 a mais por dia que o Pro.</p><button type="button" data-plan="Max">Testar o Max</button></div>
+</article>
+<div class="linhaStart"><h3>Start</h3><p class="price">R$&nbsp;69<small>/mês</small></p><p>150 conversas por mês, para até 5 pessoas por dia.</p><button type="button" data-plan="Start">Testar o Start</button></div>
 </div>
 <button type="button" class="compara" aria-expanded="false" aria-controls="tudo">Comparar os três planos</button>
 <div id="tudo">
@@ -300,7 +308,8 @@
 <p id="qPorque"></p>
 <button type="button" class="btn gold" id="qIr" data-plan="Max">Testar o Max</button>
 <p class="fine">7 dias grátis, sem cartão.</p>
-<div class="subir" id="qSubir" hidden><div><b id="qMais"></b><p>Tem notificação no celular a cada pedido, resumo às&nbsp;20h e configuração feita com você, por chamada.</p></div><button type="button" class="btn vazio" data-plan="Max">Testar o Max</button></div>
+<div class="subir" id="qSubir" hidden><div><b>Por mais R$&nbsp;1,67 por dia, leve o Max.</b><p>Tem notificação no celular a cada pedido, resumo às&nbsp;20h e configuração feita com você, por chamada.</p></div><button type="button" class="btn vazio" data-plan="Max">Testar o Max</button></div>
+<button type="button" class="qStart" id="qStart" data-plan="Start" hidden>Prefiro o Start, R$&nbsp;69/mês</button>
 </div>
 <div class="quizPe"><span id="qPasso" role="status">Pergunta 1 de 3</span><button type="button" id="qVoltar" hidden>Voltar</button></div>
 </div>
@@ -338,6 +347,7 @@
 <div class="fixa" role="region" aria-label="Testar o plano Max"><p><b>Max, R$&nbsp;149/mês</b>7 dias grátis, sem cartão</p><button class="btn gold" data-plan="Max">Testar o Max</button></div>
 <footer><div class="wrap"><a class="brand" href="#topo"><img src="icon.svg" alt="" width="40" height="40">Entre</a><div class="row"><a href="https://useentre.com.br/termos.html">Termos de uso</a><a href="https://useentre.com.br/privacidade.html">Privacidade</a><a href="https://useentre.com.br/app/">Entrar</a></div></div></footer>
 
+<!-- Cadastro: quem liga ao servidor é o v4/entre.js, sem mudança. Os planos aqui usam o mesmo data-plan dos botões -->
 <dialog aria-labelledby="title">
 <button class="close" aria-label="Fechar">×</button>
 <h2 id="title" tabindex="-1">Crie sua conta</h2>
@@ -348,9 +358,10 @@
 <label><input type="radio" name="plano" data-plan="Pro"><span><b>Pro</b>R$&nbsp;99</span></label>
 <label><input type="radio" name="plano" data-plan="Start"><span><b>Start</b>R$&nbsp;69</span></label></fieldset>
 <p class="fine" id="depois" role="status"></p>
-<div id="local" hidden><p>Prévia local com dados fictícios. Personalize a conversa e a agenda. O perfil fica neste navegador por 7 dias. Não conecta o WhatsApp nem cria uma conta no servidor.</p>
-<label>Nome do negócio <input name="loja" maxlength="48" placeholder="Studio Bela"></label>
-<label>Serviço principal<input name="servico" maxlength="32" placeholder="Ex. corte feminino"></label><label>Atividade<select name="ramo"><option>Salão</option><option>Barbearia</option><option>Manicure</option></select></label></div>
+<div id="local" hidden><p>Para criar a sua conta, continue no site oficial do Entre.</p>
+<a class="btn gold" href="https://useentre.com.br/#testar">Continuar em useentre.com.br</a>
+<div hidden>
+<input name="loja"><input name="servico"><select name="ramo"><option>Salão</option><option>Barbearia</option><option>Manicure</option></select></div></div>
 <div id="live" hidden><label>E&#8209;mail<input type="email" name="email" autocomplete="email" autocapitalize="none" spellcheck="false" enterkeyhint="next"></label>
 <div class="senha"><label>Crie uma senha<input type="password" name="senha" autocomplete="new-password" minlength="10" maxlength="128" pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9]).{10,}" title="Use 10 caracteres ou mais, com letra maiúscula, letra minúscula e número." aria-describedby="dicaSenha"></label><button type="button" class="olho" aria-label="Mostrar a senha">Mostrar</button></div>
 <p class="fine regras" id="dicaSenha">Precisa ter <span>10 caracteres</span>, <span>letra maiúscula</span>, <span>letra minúscula</span> e <span>número</span>.</p></div>

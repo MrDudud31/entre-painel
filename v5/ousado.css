@@ -64,3 +64,19 @@ li:is([data-f="1"],[data-f="2"]) .vaga{color:transparent}.pergunta,.resposta{bac
 .ousado .btn{transition:background-color var(--rapido),transform var(--rapido) ease-out,translate .25s cubic-bezier(.2,.8,.3,1)}
 
 @media(max-width:760px){.gota{font-size:16px;padding:10px 15px}.fagulha{width:9px;height:9px}.balao{width:24px;height:20px}main{overflow:clip}}
+
+/* 8. O mês do Pro: o cartão levanta, os dias acendem um a um, o Start para e os clientes ficam falando sozinhos */
+.com-mes.anima .pro.on{animation:tomba 1s cubic-bezier(.2,.9,.25,1.06) both}
+.com-mes.anima .mes:not(.on) .dias i{background:none;color:#dcefe4;box-shadow:inset 0 0 0 1.5px #ffffff38}.com-mes.anima .mes:not(.on) :is(.ate,.oi){opacity:0}
+.com-mes.anima .mes.on:not(.mexido){--ini:.45s}
+.com-mes.anima .mes.on:not(.mexido) .foi{animation:acende .4s calc(var(--ini) + var(--i)*.055s) backwards,onda .5s calc(var(--ini) + 1.9s + var(--i)*.022s)}
+.com-mes.anima .mes.on:not(.mexido) .start .foi{animation:acende .4s calc(var(--ini) + var(--i)*.055s) backwards}
+.com-mes.anima .mes.on:not(.mexido) .fim{animation:surge .3s calc(var(--ini) + var(--i)*.055s) backwards}
+.com-mes.anima .mes.on:not(.mexido) .ate{animation:carimba .45s calc(var(--ini) + .2s + var(--fim)*.055s) var(--curva) backwards}
+.com-mes.anima .mes.on:not(.mexido) .acaba .dias{animation:vibra .5s calc(var(--ini) + .1s + var(--fim)*.055s) linear}
+.com-mes.anima .mes.on:not(.mexido) .acaba .oi{animation:pula .55s calc(var(--ini) + .5s + var(--fim)*.055s) cubic-bezier(.2,.9,.25,1.3) backwards}
+.com-mes.anima .mes.on:not(.mexido) .acaba .dois{animation-delay:calc(var(--ini) + .95s + var(--fim)*.055s)}
+@keyframes tomba{from{opacity:0;transform:perspective(1500px) rotateX(-34deg) translateY(130px) scale(.88)}55%{opacity:1}to{transform:perspective(1500px)}}
+@keyframes acende{from{background:#0000;color:#dcefe4;box-shadow:inset 0 0 0 1.5px #ffffff38;transform:scale(.55)}55%{transform:scale(1.24)}}
+@keyframes onda{40%{transform:translateY(-7px)}}
+@keyframes pula{from{opacity:0;transform:translateY(26px) scale(.4)}}
