@@ -8,6 +8,9 @@
 //   • voltou do Mercado Pago (?assinatura=voltou).
 // Leva junto o ?... e o #... para o login e a volta do pagamento continuarem funcionando.
 // Para ver a página de vendas mesmo logado: useentre.com.br/?site
+// 23/12/2026: navegadores guardaram o endereço antigo /#planos e abriam direto nos preços. Quem chega de fora começa do início.
+// Os botões "Planos" da própria página não passam por aqui; os de Termos e Privacidade continuam indo para os planos.
+if (location.hash === '#planos' && !/^https:\/\/useentre\.com\.br\/(termos|privacidade)\.html/.test(document.referrer)) history.replaceState(null, '', location.pathname + location.search);
 (function () {
   try {
     var h = location.hash || '', q = location.search || '';
