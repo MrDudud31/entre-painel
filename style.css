@@ -699,6 +699,7 @@ dialog#sheet::backdrop { background: rgba(20, 12, 16, .45); }
 .toast.bad { background: var(--bad); color: #fff; }
 
 .msg-photo { display: inline-block; font-weight: 600; padding: .05rem .45rem; border-radius: 6px; background: var(--chip-muted); font-size: .88em; }
+.msg.owner .msg-photo { background: none; padding: 0; }
 /* foto da tabela de preços */
 .ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; flex: none; }
 .svc-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; }
@@ -2253,3 +2254,29 @@ html.v2 .sb-all summary { min-height: 40px; }
 /* No escuro, a dica dentro do campo ("Buscar nome ou telefone") era cinza sobre verde: não dava para ler. */
 html.v2[data-mode="dark"] ::placeholder { color: var(--muted); }
 html.v2[data-mode="dark"] .hero-search ::placeholder { color: #C9D8CF; }
+
+/* ---------- Segunda volta por todas as telas (24/12/2026) ---------- */
+/* Link do cliente: o aviso "link desligado" passava da borda direita e a tela rolava para o lado. */
+html.v2 .ag-msg { width: calc(100% - 32px); margin-inline: auto; }
+/* Nome comprido na escolha de quem atende e no cartão "Seu horário": quebra dentro do cartão em vez de cobrir o vizinho ou sumir. */
+.ag2-pro, .ag2-ticket { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+/* Sem espaço para o nome do serviço ao lado do preço, o preço desce. */
+.ag2-svc { flex-wrap: wrap; }
+.ag2-svc .grow { flex-basis: 84px; }
+.ag2-price { margin-left: auto; }
+.ag2-sinal .ag2-fine + .ag2-go { margin-top: 14px; }
+.ag2-with a, .rs-edit { position: relative; z-index: 0; }
+.ag2-with a::before, .rs-edit::before { content: ""; position: absolute; z-index: -1; inset: -9px 0; }
+#login .hint .link-btn { padding: 10px 0; margin: -10px 0; }
+/* Agenda: hora em branco sobre laranja, turquesa e mostarda (3ª, 6ª e 7ª pessoa da equipe) não dava para ler. */
+.row.booking.has-pc:is([style*="#E8872F"], [style*="#1E9C8F"], [style*="#B8901A"]) .time { background: color-mix(in srgb, var(--pc) 72%, #000) !important; }
+html.v2 .paper .row.booking.st-block .time small { opacity: 1; }
+/* O que já passou e o que está desativado continua apagado, mas legível. */
+.gb.st-done { opacity: .85; }
+.gb small { color: var(--ink); opacity: .85; }
+.row.inactive { opacity: .85; }
+/* "não entregue" herdava o apagado da hora. */
+.msg .at:has(.err) { opacity: 1; }
+/* Começo: em celular estreito "Sobrancelha" quebrava numa letra só. */
+@media (max-width: 400px) { #onboard .wz-kind { font-size: 13px; gap: 8px; padding-right: 20px; hyphens: auto; } }
+@media (max-width: 370px) { #onboard .wz-kind > svg:first-child { width: 32px; height: 32px; padding: 7px; } }

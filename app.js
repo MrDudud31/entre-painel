@@ -2669,7 +2669,7 @@
       const antes = partsOf(x.starts_at).date, d = addDays(antes, dias), s = localToUtc(d, time, tz()), tinha = new Date(x.ends_at) - new Date(x.starts_at);
       const troca = nova && contaLivre(x) && tinha === nova.de.duration_min * MIN && x.price_cents === nova.de.price_cents, e = new Date(s.getTime() + (troca ? nova.para.duration_min * MIN : tinha));
       let r = null, caiu = false;
-      try { if (await fits(d, time, (e - s) / MIN, x.buffer_min, staffId, encaixe, x.id)) r = await mudaHorario(x, { starts_at: s.toISOString(), ends_at: e.toISOString(), staff_id: staffId, reminded_at: null, reminder_message_id: null, presence_at: null, ...(troca ? { price_cents: nova.para.price_cents } : {}) }); caiu = !!r?.error && r.error.code !== '23P01'; } catch { caiu = true; }
+      try { if (await fits(d, time, (e - s) / MIN, x.buffer_min, staffId, encaixe, x.id)) r = await mudaHorario(x, { starts_at: s.toISOString(), ends_at: e.toISOString(), staff_id: staffId, ...(s.getTime() === new Date(x.starts_at).getTime() ? {} : { reminded_at: null, reminder_message_id: null, presence_at: null }), ...(troca ? { price_cents: nova.para.price_cents } : {}) }); caiu = !!r?.error && r.error.code !== '23P01'; } catch { caiu = true; }
       if (r?.data?.length) made.push(d); else (r?.error?.duvida ? duvida : caiu ? falhou : skipped).push(antes);
     }
     return { made, skipped: skipped.sort(), falhou: falhou.sort(), duvida: duvida.sort() };
@@ -2719,6 +2719,7 @@
       // A mesma conta do link e da secretária (depositMoved, em sinal.js): mais perto, encurta; de volta para longe, vale o prazo de quando marcou.
       const due = new Date(b.deposit_due_at || 0).getTime(), prazo = b.status === 'pending' && due && !b.deposit_claimed_at ? Math.min(Math.max(due, S.biz.deposit_hours > 0 && b.created_at ? new Date(b.created_at).getTime() + S.biz.deposit_hours * 60 * MIN : 0), Math.max(starts.getTime() - 60 * MIN, Date.now() + 30 * MIN)) : 0;
       const novo = { starts_at: starts.toISOString(), ends_at: ends.toISOString(), staff_id: staffId, ...(prazo && prazo !== due ? { deposit_due_at: new Date(prazo).toISOString() } : {}), reminded_at: null, reminder_message_id: null, presence_at: null, ...(conta === hoje ? {} : { price_cents: conta.price_cents }) };
+      if (starts.getTime() === new Date(b.starts_at).getTime()) { delete novo.reminded_at; delete novo.reminder_message_id; delete novo.presence_at; } // 24/12: só mudou quem atende: o lembrete que já foi, e o "vou" dela, continuam valendo. A pessoa recebia outro igual uma hora depois
       if (!must(await mudaHorario(b, novo)).length) throw new Error('Esse horário acabou de ser alterado. Feche e abra de novo.');
       store.set('lembrados', JSON.stringify([...sentGet('lembrados')].filter((x) => !x.startsWith(b.id))));
       const mais = f.get('todos') ? await moveNext(prox, daysBetween(p.date, day), time, staffId, f.get('slot') === 'outro', conta === hoje ? null : { de: hoje, para: conta }) : { made: [], skipped: [], falhou: [], duvida: [] };
@@ -4898,6 +4899,7 @@
       else if (para.startsWith('s:')) { tipo = 'pessoa'; novo.staff_id = para.slice(2); }
       else if (para.startsWith('n:')) { const x = nova.find((y) => y.id === para.slice(2)); tipo = 'pessoa'; Object.assign(novo, { staff_id: x.id, price_cents: x.price_cents, ends_at: new Date(new Date(b.starts_at).getTime() + x.duration_min * MIN).toISOString() }); }
       else { const [d, h] = para.slice(2).split(' '), s = localToUtc(d, h, tz()); tipo = 'mudou'; Object.assign(novo, { starts_at: s.toISOString(), ends_at: new Date(s.getTime() + dur * MIN).toISOString() }); }
+      if (tipo === 'pessoa') { delete novo.reminded_at; delete novo.reminder_message_id; delete novo.presence_at; } // a hora é a mesma: o lembrete que já foi, e o "vou" dela, continuam valendo (24/12)
       if (tipo === 'cancelled' && avisa) { // a função cancela, avisa a pessoa e quem atende
         const { data, error } = await sb.functions.invoke('enviar', { body: { agendamento_id: b.id, status: 'cancelled', visto: b.starts_at } }).catch((error) => ({ error })), ja = !error || await jaEsta(b, { status: 'cancelled' });
         if (!ja) { (ja === null ? r.duvida : r.ficou).push(b); continue; }
@@ -5113,11 +5115,13 @@
   // ------------------------------------------------------------------ Conversas
   VIEWS.conversas = async (opts = {}) => (S.conv ? viewThread(opts) : viewConvList(opts));
 
-  /** Texto da mensagem; foto da cliente aparece como "📷 Foto" (a imagem fica no WhatsApp). */
+  /** Foto, áudio e figurinha ficam no WhatsApp; aqui aparece só o que é. O banco guarda "[audio]" (da pessoa) ou "[áudio]" (do celular do dono), e o app mostrava assim mesmo (24/12). */
+  const MIDIA = { foto: '📷 Foto', image: '📷 Foto', audio: '🎤 Áudio', 'áudio': '🎤 Áudio', video: '🎬 Vídeo', 'vídeo': '🎬 Vídeo', document: '📎 Arquivo', arquivo: '📎 Arquivo', sticker: '😀 Figurinha', figurinha: '😀 Figurinha',
+    location: '📍 Localização', 'localização': '📍 Localização', contacts: '👤 Contato', contato: '👤 Contato' };
+  const semColchete = (body) => String(body ?? '').replace(/^\[([^\]]+)\]/, (tudo, t) => (typeof MIDIA[t] === 'string' ? MIDIA[t] : tudo));
   function msgBody(body) {
-    const s = String(body ?? '');
-    if (/^\[foto\]/.test(s)) return `<span class="msg-photo">📷 Foto</span>${s.length > 6 ? ' ' + esc(s.slice(7)) : ''}`;
-    return esc(s);
+    const s = String(body ?? ''), v = semColchete(s), fim = s.indexOf(']') + 1;
+    return v === s ? esc(s) : `<span class="msg-photo">${v.slice(0, v.length - s.length + fim)}</span>${esc(s.slice(fim))}`;
   }
   async function viewConvList(opts = {}) {
     const id = S.biz.id;
@@ -5143,7 +5147,7 @@
         const paused = c.paused_until && new Date(c.paused_until) > new Date();
         return `<button type="button" class="row conv ${c.needs_human ? 'need' : ''}" data-conv="${c.id}">
           <span class="avatar">${esc(initials(clientLabel(c.clients)))}</span>
-          <span class="grow"><b>${esc(clientLabel(c.clients))}</b><small>${m ? esc((who[m.author] + String(m.body).replace(/^\[foto\]/, '📷 Foto')).slice(0, 90)) : ''}</small></span>
+          <span class="grow"><b>${esc(clientLabel(c.clients))}</b><small>${m ? esc((who[m.author] + semColchete(m.body)).slice(0, 90)) : ''}</small></span>
           <span class="meta"><small>${esc(ago(c.last_message_at))}</small>${c.needs_human ? '<i class="chip warn">Você</i>' : c.bot_off ? '<i class="chip muted">Sem secretária</i>' : paused ? '<i class="chip muted">Pausada</i>' : ''}</span></button>`;
       }).join('')}</div>` : `<div class="empty">${S.convFilter === 'ajuda' ? 'Nenhuma conversa esperando você. 🎉' : 'Ainda não há conversas. Quando alguém mandar mensagem no WhatsApp do negócio, a conversa aparece aqui.'}</div>`}
       </div>`;
@@ -5231,7 +5235,8 @@
     }).join('');
 
     if (stale(opts)) return;
-    const draft = $('#composer textarea')?.value || '';
+    const draft = $('#composer textarea')?.value || '', doc = document.documentElement;
+    const noFim = !opts.keepScroll || (!!$('#thread') && doc.scrollHeight - window.innerHeight - window.scrollY < 40); // lendo o fim, acompanha o que chega; lendo o começo, a tela não pula
     $('#view').innerHTML = `<div class="thread-head">
         <button type="button" class="icon-btn" id="back" aria-label="Voltar">‹</button>
         <span class="avatar">${esc(initials(clientLabel(c.clients)))}</span>
@@ -5252,7 +5257,7 @@
         <button type="submit" class="btn primary">Enviar</button></div>
         ${c.bot_off ? '' : '<small class="hint">Quando você responde, a secretária fica em silêncio nesta conversa por 12 h.</small>'}
       </form>`;
-    if (!opts.keepScroll) $('#thread').lastElementChild?.scrollIntoView?.({ block: 'end' });
+    if (noFim) window.scrollTo(0, doc.scrollHeight); // até a caixa de resposta: indo só até a última mensagem, as 3 ou 4 finais ficavam atrás dela (24/12)
     $('#back').onclick = () => { S.conv = null; go('conversas'); };
     const upd = async (patch, msg) => { must(await sb.from('conversations').update(patch).eq('id', c.id)); toast(msg, 'ok'); go('conversas', { quiet: true }); };
     $('#resolve')?.addEventListener('click', (e) => busy(e.target, () => upd({ needs_human: false }, 'Marcado como resolvido.')));
@@ -5427,6 +5432,7 @@
    *  ddd = o do dono, para número guardado sem DDD. */
   function parsePeople(text, ddd = '') {
     const people = [], out = [];
+    text = String(text || ''); if (!/BEGIN:VCARD/i.test(text)) text = text.replace(/(^|[^\d/])(0?[1-9][1-9]) ?[/:] ?(?=(?:9\d{4}[-. ]?|[2-9]\d{3}[-.]?)\d{4}(?!\d))/gm, '$1$2 '); // "21/98888-2222": o DDD vem com barra. Ganhava o do dono, e virava o número de outra pessoa (24/12)
     const fone = (raw, area = ddd) => {
       const t = String(raw || '').trim().replace(/^'(?=\+)/, ''); let d = t.replace(/\D/g, '');
       if (/^(\d{3}\.\d{3}\.\d{3} ?- ?\d{2}|\d{1,2}\.\d{3}\.\d{3}( ?- ?\d)?|\d{2}\.?\d{3}-\d{3})$/.test(t)) return ''; // CPF, RG e CEP têm tamanho de telefone
@@ -5462,6 +5468,17 @@
       }
       return { people, out };
     };
+    /** A planilha que sai de outro sistema às vezes traz um título em cima ("Clientes do Studio Bela"). 24/12: sem achar o cabeçalho, o DDD da coluna não era usado, e o número virava o de outra pessoa.
+     *  Só pula linha sem telefone: quem está antes de um cabeçalho no meio de uma lista colada não some. */
+    const comTitulo = (txt) => {
+      const l = txt.split(/\r?\n/), topo = [];
+      for (let k = 0; k < Math.min(8, l.length); k++) {
+        if (l[k].trim() && tabela(l.slice(k).join('\n'))) { out.unshift(...topo); return true; }
+        if (/\d{4}\D?\d{4}/.test(l[k].replace(/\d{1,2}\/\d{1,2}\/\d{4}/g, ''))) return false;
+        const t = l[k].replace(/[;\t,"]+/g, ' ').trim(); if (t) topo.push(t.slice(0, 60));
+      }
+      return false;
+    };
     text = text.replace(/^\ufeff/, '');
     if (/BEGIN:VCARD/i.test(text)) {
       // Android antigo manda os acentos em "quoted-printable" (=C3=A3) e quebra linhas compridas.
@@ -5472,7 +5489,7 @@
         const phone = celular(tels);
         if (phone) people.push({ name: n, phone }); else if (n) out.push(n);
       }
-    } else if (!tabela(text)) {
+    } else if (!comTitulo(text)) {
       for (const line of text.split(/\r?\n/)) {
         if (!line.trim()) continue;
         const acha = (l) => (l.match(/\+?\(?\d[\d ().\-]{6,}\d/g) || []).map((t) => [t, fone(t)]).find(([, f]) => f);
