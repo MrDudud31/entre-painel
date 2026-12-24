@@ -75,7 +75,7 @@
   book(1, 10, 0, S.corte, ana, C.camila, { vem: iso(Date.now() - 3600e3) });
   book(1, 9, 0, S.pemao, bia, C.joana);
   book(1, 15, 0, S.sobr, carla, C.luana, { by: 'link' });
-  book(1, 14, 0, S.pemao, bia, C.mariana, { status: 'pending', by: 'assistant', createdAt: sp(-1, 23, 12), sinal: 2000 });
+  book(1, 14, 0, S.pemao, bia, C.mariana, { status: 'pending', by: 'assistant', createdAt: sp(-1, 23, 12) });
   book(1, 16, 0, S.corte, ana, C.rafaela, { status: 'pending', by: 'link', createdAt: sp(0, 7, 40), note: 'Primeira vez' });
   book(2, 11, 0, S.sobr, carla, C.debora, { status: 'pending', by: 'assistant', createdAt: sp(0, 6, 5) });
   // Próximos dias
@@ -152,7 +152,7 @@
       { id: uid(), business_id: biz, conversation_id: v2, author: 'assistant', body: 'Essa eu deixo com a Ana, que já foi avisada. Ela te responde por aqui em breve!', created_at: iso(Date.now() - 6 * 60e3), send_error: null },
     ],
   };
-  { const m = db.bookings.find((b) => b.deposit_cents), l = (h, who, name, what, det = {}) => ({ id: 100 - h, booking_id: m.id, business_id: biz, at: iso(Date.now() - h * 36e5), who, user_id: null, name, what, det });
+  { const m = db.bookings.find((b) => b.status === 'pending' && b.created_by === 'assistant'), l = (h, who, name, what, det = {}) => ({ id: 100 - h, booking_id: m.id, business_id: biz, at: iso(Date.now() - h * 36e5), who, user_id: null, name, what, det });
     if (m) db.booking_log = [l(9, 'secretaria', '', 'marcou', { para: iso(new Date(m.starts_at).getTime() - 2 * D), com: m.staff_id }), l(5, 'equipe', 'Bia', 'mudou', { de: iso(new Date(m.starts_at).getTime() - 2 * D), para: m.starts_at }), l(2, 'equipe', 'Bia', 'servico', { de: 6000, para: m.price_cents, troca: false })]; }
   window.FAKE_DB = db;
   window.ENTRE_FAKE_PHOTO = () => {

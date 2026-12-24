@@ -6,7 +6,7 @@
   const API = window.ENTRE_AGENDAR_API || (CFG ? CFG.url + '/functions/v1/agendar' : '');
   const SLUG = (new URLSearchParams(location.search).get('n') || location.hash.slice(1) || '').trim().toLowerCase();
   const COM = (new URLSearchParams(location.search).get('com') || '').trim().toLowerCase(); // link de uma pessoa só (24/12): nome-abc123, onde o fim é o começo do código dela
-  const TOKEN = (new URLSearchParams(location.search).get('b') || '').trim(); // link secreto de um horário (ver/cancelar)
+  let TOKEN = (new URLSearchParams(location.search).get('b') || '').trim(); // link secreto de um horário (ver/cancelar)
   const root = document.getElementById('ag');
 
   const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -63,7 +63,7 @@
     let r;
     try {
       r = body
-        ? await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        ? await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(30e3) }) // a tela espera o envio: não pode esperar para sempre
         : await fetch(url).catch(() => new Promise((ok) => setTimeout(ok, 1200)).then(() => fetch(url))); // no 4G falha uma vez e passa: só leitura tenta de novo
     } catch { throw Object.assign(new Error('Sem internet. Confira a conexão e tente de novo.'), { status: 0 }); }
     const j = await r.json().catch(() => ({}));
@@ -71,6 +71,10 @@
     return j;
   }
 
+  /** Enquanto um pedido está indo, a tela espera. 24/12: a pessoa voltava durante o "Enviando…", tocava em 11h, e a confirmação das 10h dizia 11h. */
+  async function envia(corpo) { S.enviando = true; try { return await api(null, corpo); } finally { S.enviando = false; } }
+  /** A resposta se perdeu no caminho? Lê o horário antes de dizer que não deu: muitas vezes já mudou, ou já cancelou. */
+  async function jaFoi(e, como) { if (e.status) return false; try { S.mine = (await api({ n: SLUG, b: TOKEN })).agendamento; return como(S.mine); } catch { return false; } }
   // ------------------------------------------------------------------ estado
   // Uma tela por vez (26/11, pedido do Eduardo): home (o negócio) › servico › prof (se tiver mais de um) › quando › dados.
   const S = {
@@ -174,6 +178,7 @@
   function sobe(n) { n = Math.min(n, fundo); if (n > 0) { fundo -= n; mudas++; history.go(-n); } }
   window.addEventListener('popstate', (ev) => {
     if (mudas) { mudas--; return; }
+    if (S.enviando) { try { history.pushState({ ag: fundo }, ''); } catch { /* fica onde está */ } return; }
     const ag = ev.state?.ag || 0, voltou = ag < fundo;
     fundo = ag;
     if (!voltou || !S.info) return; // "Avançar" do navegador: fica onde está
@@ -235,12 +240,12 @@
     const btn = submitBtn(form);
     btn.disabled = true; btn.textContent = 'Enviando…';
     try {
-      const r = await api(null, {
+      const P = { ...S, servico: svc().nome }, r = await envia({ // P = o que foi pedido; a tela de fim mostra isto, e não o que mudar depois
         n: SLUG, servicos: S.svcs, prof: S.prof, data: S.data, hora: S.hora,
         nome: S.nome, telefone: S.tel, obs: S.obs, ...(S.outra ? { para: S.para } : {}), aceita_avisos: !!f.get('avisos'), empresa_url: String(f.get('empresa_url') || ''),
       });
       local.set('nome', S.nome); local.set('tel', S.tel);
-      S.done = { status: r.status, servico: svc().nome, com: r.resumo?.com || (S.prof ? profName(S.prof) : ''), data: S.data, hora: S.hora, preco: r.resumo?.preco, nome: S.nome, para: S.outra ? S.para : '', token: r.token || '', sinal: r.sinal || null, inicio: r.inicio || '', fim: r.fim || '' };
+      S.done = { status: r.status, repetido: !!r.ja_existia && !r.token, servico: P.servico, com: r.resumo?.com || (P.prof ? profName(P.prof) : ''), data: P.data, hora: P.hora, preco: r.resumo?.preco, nome: P.nome, para: P.outra ? P.para : '', token: r.token || '', sinal: r.sinal || null, inicio: r.inicio || '', fim: r.fim || '' };
       chime(); buzz([18, 60, 18]);
       sobe(fundo); // já marcou: o Voltar sai da página, e não reabre o formulário
       render(); window.scrollTo(0, 0);
@@ -259,8 +264,8 @@
     const btn = submitBtn(form);
     btn.disabled = true; btn.textContent = 'Enviando…';
     try {
-      await api(null, {
-        acao: 'espera', n: SLUG, servico: S.svcs[0], prof: S.prof, data: f.get('qualquer') ? null : S.data, periodo: String(f.get('periodo') || 'any'),
+      await envia({
+        acao: 'espera', n: SLUG, servico: S.svcs[0], servicos: S.svcs, prof: S.prof, data: f.get('qualquer') ? null : S.data, periodo: String(f.get('periodo') || 'any'),
         nome: S.nome, telefone: S.tel, aceita_avisos: !!f.get('avisos'), empresa_url: String(f.get('empresa_url') || ''),
       });
       local.set('nome', S.nome); local.set('tel', S.tel);
@@ -462,7 +467,7 @@
   // Um ouvinte só para os toques da página
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button');
-    if (!b || b.disabled || !S.info) return;
+    if (!b || b.disabled || !S.info || S.enviando) return;
     tick(); buzz(6);
     const d = b.dataset;
     if (d.pix) return copyPix(b);
@@ -510,23 +515,33 @@
   const mineUrl = (token) => `${location.origin}${location.pathname}?n=${encodeURIComponent(SLUG)}&b=${encodeURIComponent(token)}`;
 
   /** Sinal por Pix: valor, código para copiar e o que acontece depois. */
-  const sinalHtml = (x, nome) => (!x ? '' : x.avisado ? `<div class="ag2-sinal"><b>Você avisou que pagou o sinal</b><p>${esc(nome)} confere no banco e confirma o seu horário.</p>
+  const sinalHtml = (x, nome) => (x?.ate && (x.fim ??= Date.now() + x.ate.falta), !x ? '' : x.venceu ? `<div class="ag2-sinal"><b>O prazo para pagar o sinal acabou</b><p>Não pague agora: o horário pode já estar livre para outra pessoa. Fale com ${esc(nome)} antes.</p></div>` : x.avisado ? `<div class="ag2-sinal"><b>Você avisou que pagou o sinal</b><p>${esc(nome)} confere no banco e confirma o seu horário.</p>
       <button type="button" class="link-btn" data-pix="${esc(x.pix)}">Copiar o código Pix de novo</button></div>`
     : `<div class="ag2-sinal"><b>Falta o sinal de ${esc(brl(x.valor))}</b><p>${x.ate ? `Pague até <strong>${esc(quandoTxt(x.ate))}</strong>. Depois disso, o horário volta a ficar livre.` : 'Garante o seu horário e entra como parte do pagamento.'}</p>
       <button type="button" class="ag2-go" data-pix="${esc(x.pix)}">Copiar código Pix</button>
       <p class="ag2-fine">No app do seu banco, escolha "Pix copia e cola". O dinheiro vai direto para ${esc(nome)}${x.ate ? ' e entra como parte do pagamento' : ', que confirma quando cair'}.</p>
       ${TOKEN || S.done?.token ? '<button type="button" class="ag2-go ghost" data-paguei>Já paguei</button>' : ''}</div>`);
   const quandoTxt = (p) => { const t = new Date().toLocaleDateString('sv-SE'), a = new Date(Date.now() + 864e5).toLocaleDateString('sv-SE'); return `${p.data === t ? 'hoje' : p.data === a ? 'amanhã' : `${p.data.slice(8, 10)}/${p.data.slice(5, 7)}`} às ${p.hora}`; };
+  /** O prazo do sinal acabou com a página aberta? 24/12: o código Pix continuava ali, a pessoa pagava, e só então lia que o horário já era. Confere com o servidor, porque o dono pode ter confirmado; sem internet, na dúvida, não paga. */
+  async function prazoAcabou() {
+    const x = (S.mine || S.done)?.sinal, t = S.done?.token || TOKEN;
+    if (!x?.ate || x.avisado || x.venceu || S.enviando || S.mudar || !(Date.now() >= x.fim)) return !!x?.venceu;
+    x.venceu = true;
+    try { const a = (await api({ n: SLUG, b: t })).agendamento; TOKEN = t; Object.assign(S, { mine: a, done: null }); renderMine(); } catch { const c = $('.ag2-sinal'); if (c) c.outerHTML = sinalHtml(x, S.info.negocio.nome); if (S.done) $('.ag2-lead')?.remove(); }
+    return true;
+  }
+  setInterval(prazoAcabou, 20e3); document.addEventListener('visibilitychange', () => { if (!document.hidden) prazoAcabou(); });
   /** "Já paguei": o horário não é mais liberado sozinho, e o dono é chamado para conferir. */
   async function saidPaid(b) {
     b.disabled = true; b.textContent = 'Avisando…';
     try {
-      const r = await api(null, { acao: 'paguei', n: SLUG, b: TOKEN || S.done.token });
+      const r = await api(null, { acao: 'paguei', n: SLUG, b: S.done?.token || TOKEN }); // o que acabou de marcar vem antes: o link que abriu a página pode ser um quebrado
       toast('Avisamos. Falta só a confirmação.', 'ok'); buzz([18, 60, 18]);
       if (S.mine) { S.mine = r.agendamento; renderMine(); } else { S.done.sinal = r.agendamento.sinal; $('.ag2-sinal').outerHTML = sinalHtml(S.done.sinal, S.info.negocio.nome); const l = $('.ag2-lead'); if (l) l.textContent = 'Agora é só esperar a confirmação.'; }
     } catch (e) { toast(e.message, 'bad'); b.disabled = false; b.textContent = 'Já paguei'; }
   }
   async function copyPix(b) {
+    if (await prazoAcabou()) return;
     const txt = b.textContent;
     try { await navigator.clipboard.writeText(b.dataset.pix); toast('Código Pix copiado. Cole no app do seu banco.', 'ok'); b.textContent = 'Copiado ✓'; setTimeout(() => { if (b.isConnected) b.textContent = txt; }, 4000); } catch { prompt('Copie o código Pix:', b.dataset.pix); }
   }
@@ -557,7 +572,7 @@
     if (c) c.onclick = async () => {
       if (!confirm('Cancelar este horário? Ele fica livre para outra pessoa.')) return;
       c.disabled = true; c.textContent = 'Cancelando…';
-      try { S.mine = (await api(null, { acao: 'cancelar', n: SLUG, b: TOKEN })).agendamento; toast('Horário cancelado.', 'ok'); renderMine(); } catch (e) { toast(e.message, 'bad'); c.disabled = false; c.textContent = 'Cancelar este horário'; }
+      try { S.mine = (await api(null, { acao: 'cancelar', n: SLUG, b: TOKEN })).agendamento; toast('Horário cancelado.', 'ok'); renderMine(); } catch (e) { if (await jaFoi(e, (a) => a.situacao === 'cancelado')) { toast('Horário cancelado.', 'ok'); return renderMine(); } toast(e.message, 'bad'); c.disabled = false; c.textContent = 'Cancelar este horário'; }
     };
   }
 
@@ -592,11 +607,12 @@
   }
   async function sendMove(btn) {
     btn.disabled = true; btn.textContent = 'Mudando…';
+    const { data, hora } = S, pronto = () => { chime(); buzz([18, 60, 18]); sobe(fundo); closeMove(); toast(S.mine.situacao === 'confirmado' ? 'Horário mudado.' : 'Pedido enviado. Falta o negócio confirmar o horário novo.', 'ok'); };
     try {
-      S.mine = (await api(null, { acao: 'mudar', n: SLUG, b: TOKEN, data: S.data, hora: S.hora })).agendamento;
-      chime(); buzz([18, 60, 18]); sobe(fundo); closeMove();
-      toast(S.mine.situacao === 'confirmado' ? 'Horário mudado.' : 'Pedido enviado. Falta o negócio confirmar o horário novo.', 'ok');
+      S.mine = (await envia({ acao: 'mudar', n: SLUG, b: TOKEN, data, hora })).agendamento;
+      pronto();
     } catch (e) {
+      if (await jaFoi(e, (a) => a.data === data && a.hora === hora)) return pronto();
       toast(e.message, 'bad');
       if (e.status === 409 && S.data) return pickMoveDay(S.data);
       renderMove(true);
@@ -611,7 +627,7 @@
     const msg = `Oi! Acabei de ${ok ? 'marcar' : 'pedir'} um horário ${d.para ? `para ${d.para} ` : ''}pelo link: ${d.servico}${d.com ? ' com ' + d.com : ''}, ${dayLong(d.data)} às ${d.hora}. Meu nome é ${d.nome}.`;
     show(endPage(`<span class="ag2-ok">${CHECK}</span>
         <h2>${ok ? 'Horário marcado!' : 'Pedido enviado!'}</h2>
-        <p class="ag2-lead">${ok ? 'Está tudo certo. Até lá!' : d.sinal ? 'Falta só o sinal para garantir.' : chega ? `Agora é só esperar: a confirmação de ${esc(n.nome)} chega pelo WhatsApp.` : `${esc(n.nome)} ainda vai confirmar.${d.token ? ' Veja a resposta no link do seu horário, aqui embaixo.' : ''}`}</p>
+        <p class="ag2-lead">${ok ? 'Está tudo certo. Até lá!' : d.sinal ? 'Falta só o sinal para garantir.' : d.repetido && n.pede_sinal ? `Se ainda falta pagar o sinal deste horário, fale com ${esc(n.nome)} pelo WhatsApp para não perder a vaga.` : chega ? `Agora é só esperar: a confirmação de ${esc(n.nome)} chega pelo WhatsApp.` : `${esc(n.nome)} ainda vai confirmar.${d.token ? ' Veja a resposta no link do seu horário, aqui embaixo.' : ''}`}</p>
         ${ticket(d.para ? `${d.servico} · ${d.para}` : d.servico, d.com, d.data, d.hora, d.preco)}
         ${sinalHtml(d.sinal, n.nome)}
         ${n.whatsapp ? `<a class="ag2-go${d.sinal ? ' ghost' : ''}" target="_blank" rel="noopener" href="https://wa.me/${esc(n.whatsapp)}?text=${encodeURIComponent(msg + (d.token ? '\nMeu horário: ' + mineUrl(d.token) : ''))}">Mandar um oi no WhatsApp</a>

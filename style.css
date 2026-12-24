@@ -677,13 +677,13 @@ dialog#sheet[open] { animation: sheet-up .28s cubic-bezier(.2, .8, .2, 1); }
 dialog#sheet::backdrop { background: rgba(20, 12, 16, .45); }
 .sheet-form { display: flex; flex-direction: column; max-height: 92vh; }
 .sheet-form header { display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 6px 18px; }
-.sheet-form h2 { font-size: 1.15rem; }
+.sheet-form h2 { font-size: 1.15rem; min-width: 0; overflow-wrap: anywhere; } /* nome de 80 letras sem espaço empurrava a janela, e a ficha abria em branco (24/12) */
 .sheet-body { padding: 6px 18px 16px; overflow-y: auto; }
 .sheet-body h4 { margin: 1rem 0 .3rem; }
 .sheet-form footer { padding: 10px 18px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
-.details { display: grid; grid-template-columns: auto 1fr; gap: .45rem 1rem; margin: 0 0 1rem; }
+.details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .45rem 1rem; margin: 0 0 1rem; }
 .details dt { color: var(--muted); font-size: .88rem; }
-.details dd { margin: 0; font-weight: 500; }
+.details dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
 .stack { display: flex; flex-direction: column; gap: .5rem; }
 
 /* aviso */
@@ -2191,7 +2191,7 @@ h4.mt { margin-top: 26px; }
 .gcols.wk { grid-template-columns: repeat(7, minmax(var(--wk), 1fr)); gap: 4px; min-width: calc(7 * (var(--wk) + 4px)); }
 .gcol.wk .ghead { width: 100%; height: 32px; margin: 0 0 4px; padding: 0; border: 0; border-radius: 10px; background: var(--chip-muted); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .gcol.wk .ghead.hoje { color: var(--brand); }
-.gcol.wk .ghead.sel { background: var(--brand); color: #fff; }
+.gcol.wk .ghead.sel { background: var(--brand); color: var(--brand-ink); }
 .gcol.wk .gb { padding: 2px 4px; overflow: hidden; }
 .gcol.wk .gb b { font-size: 11.5px; line-height: 1.2; }
 .gcol.wk .gb small { font-size: 10.5px; line-height: 1.2; }
@@ -2214,3 +2214,42 @@ html.v2 .paper > .news-card { display: flex; align-items: center; gap: 10px; mar
 .news-card small { color: var(--muted); }
 /* Vale-presente */
 .poster.gift { max-width: 340px; }
+
+/* ---------- Nome comprido e valor alto (24/12/2026) ----------
+   Nome, serviço, e-mail ou endereço de site sem espaço empurrava a tela para o lado, e o botão do fim da linha sumia. Agora a palavra quebra. */
+body { overflow-wrap: break-word; }
+.grow, .pend-info, .com-row > span, .pay-who, .details dd, .focus-main, .hero-title, .banner, .day-head, .fill-wins span, .msg small, .pc-legend button, .log-line, .switch > span, .team-chip { overflow-wrap: anywhere; min-width: 0; }
+.pc-legend button { max-width: 100%; text-align: left; }
+.hero-biz > :last-child { min-width: 0; }
+.hero-biz b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
+/* Nome e botão "Pagar R$ 1.234,56" na mesma linha: sem 130 px para o nome, o botão desce em vez de espremer uma letra por linha. */
+.com-row { flex-wrap: wrap; }
+.com-row > span { flex-basis: 130px; }
+.com-row > .btn:last-child, .com-row > b:last-child, .com-row > .chip:last-child { margin-left: auto; }
+.com-row .link-btn { text-align: left; }
+@media (max-width: 359px) { .own-row { flex-wrap: wrap; } .own-row b { flex-basis: 100%; } }
+.ghead > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rep-bar span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+/* Dinheiro nunca aparece pela metade: no caixa e no relatório, dois valores que não cabem lado a lado vão um embaixo do outro. */
+.rep-tiles { display: flex; flex-wrap: wrap; }
+.rep-tiles div { flex: 0 1 calc(50% - 8px); min-width: min-content; max-width: 100%; }
+.rep-tiles .big { flex-basis: 100%; }
+.rep-tiles b { overflow: visible; }
+/* No Início o quadro tem largura fixa: a letra encolhe até o valor caber (--n = quantas letras ele tem). */
+.tile-val, .win-val { white-space: nowrap; }
+@supports (width: 1cqi) {
+  .tile, .win-card { container-type: inline-size; }
+  .tile-val { font-size: min(28px, calc(100cqi / (var(--n, 9) * .53))); }
+  .win-val { font-size: min(2.6rem, calc(100cqi / (var(--n, 9) * .6))); }
+}
+/* Área do dedo com 40 px, sem mudar o desenho. Fica atrás do conteúdo: link dentro da caixinha continua valendo. */
+.switch, .hero-chip, .hero-back, .hero-round, .hero-pill, .com-row > .icon-btn, .icon-btn.small, .ios-switch { position: relative; z-index: 0; }
+.switch::before, .hero-chip::before, .hero-back::before, .hero-round::before, .hero-pill::before, .com-row > .icon-btn::before, .icon-btn.small::before, .ios-switch::before { content: ""; position: absolute; z-index: -1; inset: -9px 0; }
+.hero-chip::before, .ios-switch::before { inset: -5px 0; }
+.hero-back::before, .hero-round::before, .hero-pill::before, .com-row > .icon-btn::before, .icon-btn.small::before { inset: -3px; }
+.canc > summary { padding: 9px 0; margin: -9px 0; }
+.details dd > a, .thread-head small > a, .hint a { display: inline-block; padding: 10px 0; margin: -10px 0; }
+html.v2 .sb-all summary { min-height: 40px; }
+/* No escuro, a dica dentro do campo ("Buscar nome ou telefone") era cinza sobre verde: não dava para ler. */
+html.v2[data-mode="dark"] ::placeholder { color: var(--muted); }
+html.v2[data-mode="dark"] .hero-search ::placeholder { color: #C9D8CF; }
