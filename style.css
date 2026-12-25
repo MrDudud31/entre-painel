@@ -435,6 +435,13 @@ legend { font-size: .9rem; font-weight: 600; padding: 0 .3rem; }
   position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: .8rem;
   padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--solid); border-bottom: 1px solid var(--line);
 }
+/* Versão nova: em cima de tudo e sem cobrir nada. No iPhone, a faixa ocupa o espaço do relógio, que é escrito em branco: por isso o fundo é escuro também no modo claro. */
+.nova-v {
+  position: relative; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 .35em; width: 100%; min-height: 48px;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--night, #12241F); color: #fff; border: 0; font: inherit; font-size: 15px; cursor: pointer;
+}
+.nova-v b { text-decoration: underline; text-underline-offset: 3px; }
+.nova-v + #view { margin-top: calc(-1 * env(safe-area-inset-top)); }
 .top-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .top-brand .entre-logo { width: 30px; color: var(--ink); }
 .top-brand img { width: 36px; height: 36px; border-radius: calc(var(--radius) * .45 + 4px); object-fit: cover; flex: none; background: var(--chip-muted); }
