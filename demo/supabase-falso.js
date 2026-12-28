@@ -312,6 +312,7 @@
                 { nome: 'Pé e mão', preco: 70, duracao_min: 90, obs: '' }, { nome: 'Sobrancelha', preco: 45, duracao_min: 30, obs: '' },
               ] }, error: null };
             }
+            if (body && body.foto) return { data: { tipo: 'image/png', dados: window.FOTO_DE_EXEMPLO || 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' }, error: null };
             if (body && body.agendamento_id) {
               const b = db.bookings.find((x) => x.id === body.agendamento_id);
               if (b && body.status) b.status = body.status;

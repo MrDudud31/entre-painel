@@ -177,13 +177,20 @@ form.onsubmit=async e=>{
   const {url,key}=window.ENTRE_CONFIG;
   client??=window.supabase.createClient(url,key);
   const email=f.email.value.trim();
-  const {data,error}=await client.auth.signUp({email,password:f.senha.value,options:{emailRedirectTo:location.origin+'/app/',data:{requested_plan:plan.toLowerCase()||null}}});
-  f.senha.value='';
+  const {data,error}=await client.auth.signUp({email,password:f.senha.value,options:{emailRedirectTo:location.origin+'/app/',data:{requested_plan:plan.toLowerCase()||null,termos_de:'2026-12-22',privacidade_de:'2026-12-28',aceitou_em:new Date().toISOString(),...origem()}}});
   if(error)throw error;
+  f.senha.value='';
   if(data.session){location.assign('/app/');return}
   // E-mail que já tem conta: o Supabase responde sem erro, mas com identities vazio.
   if(data.user?.identities?.length===0){result.textContent='Esse e-mail já tem conta no Entre. Toque em "Já tenho conta" para entrar.';return}
   form.reset();showSent(email);
- }catch(err){result.textContent=err?.code==='weak_password'?'A senha precisa ter letra maiúscula, letra minúscula e número. Crie outra e tente de novo.':'Não conseguimos concluir o cadastro. Confira os dados ou tente entrar pelo app.'}
+ }catch(err){result.textContent=err?.code==='weak_password'?'A senha precisa ter letra maiúscula, letra minúscula e número. Crie outra e tente de novo.':err?.status===429||/rate limit|security purposes|too many/i.test(err?.message)?'Foram muitas tentativas seguidas. O que você escreveu continua aqui: espere alguns minutos e toque de novo.':navigator.onLine===false||err?.type==='error'||/fetch|networkerror|load failed/i.test(err?.message)?'Sem internet. O que você escreveu continua aqui: tente de novo.':'Não conseguimos concluir o cadastro. Confira os dados ou tente entrar pelo app.'}
  finally{send.disabled=false}
 };
+// 28/12: de qual anúncio a pessoa veio, para gravar junto do cadastro. Sem cookie e sem avisar ninguém de fora: fica só na aba aberta. Só o que o próprio endereço do anúncio traz.
+function origem(){
+ const o={},q=new URLSearchParams(location.search);for(const c of ['utm_source','utm_campaign','utm_term','utm_content','gclid']){const v=q.get(c);if(v)o[c]=v.slice(0,200)}
+ try{if(Object.keys(o).length)sessionStorage.setItem('entre-origem',JSON.stringify(o));else return JSON.parse(sessionStorage.getItem('entre-origem'))||{}}catch{/* navegador sem armazenamento: vale o endereço */}
+ return o;
+}
+origem();

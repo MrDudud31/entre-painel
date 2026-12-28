@@ -367,7 +367,7 @@
           <small>${WDS[weekdayOf(d.data)]}</small><b>${Number(d.data.slice(8, 10))}</b><small>${MS[Number(d.data.slice(5, 7)) - 1]}</small></button>`).join('')}</div>`;
   }
   function hoursHtml(hs) {
-    const parts = [['Manhã', (h) => h < '12:00', 'sun'], ['Tarde', (h) => h >= '12:00' && h < '18:00', 'copper'], ['Noite', (h) => h >= '18:00', 'navy']];
+    const parts = [['Madrugada', (h) => h < '06:00', 'navy'], ['Manhã', (h) => h >= '06:00' && h < '12:00', 'sun'], ['Tarde', (h) => h >= '12:00' && h < '18:00', 'copper'], ['Noite', (h) => h >= '18:00', 'navy']];
     return parts.map(([t, f, c]) => {
       const l = hs.filter((x) => f(x.hora));
       return l.length ? `<div class="ag2-period"><h3><i class="c-${c}"></i>${t}</h3><div class="ag-times">${l.map((h) => `<button type="button" class="ag-time ${S.hora === h.hora ? 'sel' : ''}" data-hora="${esc(h.hora)}">${esc(h.hora)}</button>`).join('')}</div></div>` : '';
@@ -516,14 +516,15 @@
   }
   const mineUrl = (token) => `${location.origin}${location.pathname}?n=${encodeURIComponent(SLUG)}&b=${encodeURIComponent(token)}`;
 
-  /** Sinal por Pix: valor, código para copiar e o que acontece depois. */
-  const sinalHtml = (x, nome) => (x?.ate && (x.fim ??= Date.now() + x.ate.falta), !x ? '' : x.venceu ? `<div class="ag2-sinal"><b>O prazo para pagar o sinal acabou</b><p>Não pague agora: o horário pode já estar livre para outra pessoa. Fale com ${esc(nome)} antes.</p></div>` : x.avisado ? `<div class="ag2-sinal"><b>Você avisou que pagou o sinal</b><p>${esc(nome)} confere no banco e confirma o seu horário.</p>
+  /** Sinal por Pix: valor, código para copiar e o que acontece depois. ja = o horário já está confirmado: o sinal não garante nem confirma nada, e dizer isso assustava quem já tinha lido "Confirmado" (24/12). */
+  const sinalHtml = (x, nome, ja = false) => (x?.ate && (x.fim ??= Date.now() + x.ate.falta), !x ? '' : x.venceu ? `<div class="ag2-sinal"><b>O prazo para pagar o sinal acabou</b><p>Não pague agora: o horário pode já estar livre para outra pessoa. Fale com ${esc(nome)} antes.</p></div>` : x.avisado ? `<div class="ag2-sinal"><b>Você avisou que pagou o sinal</b><p>${esc(nome)} confere no banco${ja ? '. O seu horário continua confirmado' : ' e confirma o seu horário'}.</p>
       <button type="button" class="link-btn" data-pix="${esc(x.pix)}">Copiar o código Pix de novo</button></div>`
-    : `<div class="ag2-sinal"><b>Falta o sinal de ${esc(brl(x.valor))}</b><p>${x.ate ? `Pague até <strong>${esc(quandoTxt(x.ate))}</strong>. Depois disso, o horário volta a ficar livre.` : 'Garante o seu horário e entra como parte do pagamento.'}</p>
+    : `<div class="ag2-sinal"><b>Falta o sinal de ${esc(brl(x.valor))}</b><p>${x.ate ? `Pague até <strong>${esc(quandoTxt(x.ate, x.fim))}</strong>. Depois disso, o horário volta a ficar livre.` : ja ? 'O seu horário já está confirmado. O sinal entra como parte do pagamento.' : 'Garante o seu horário e entra como parte do pagamento.'}</p>
       <button type="button" class="ag2-go" data-pix="${esc(x.pix)}">Copiar código Pix</button>
-      <p class="ag2-fine">No app do seu banco, escolha "Pix copia e cola". O dinheiro vai direto para ${esc(nome)}${x.ate ? ' e entra como parte do pagamento' : ', que confirma quando cair'}.</p>
+      <p class="ag2-fine">No app do seu banco, escolha "Pix copia e cola". O dinheiro vai direto para ${esc(nome)}${x.ate ? ' e entra como parte do pagamento' : ja ? '' : ', que confirma quando cair'}.</p>
       ${TOKEN || S.done?.token ? '<button type="button" class="ag2-go ghost" data-paguei>Já paguei</button>' : ''}</div>`);
-  const quandoTxt = (p) => { const t = new Date().toLocaleDateString('sv-SE'), a = new Date(Date.now() + 864e5).toLocaleDateString('sv-SE'); return `${p.data === t ? 'hoje' : p.data === a ? 'amanhã' : `${p.data.slice(8, 10)}/${p.data.slice(5, 7)}`} às ${p.hora}`; };
+  // 28/12: "hoje" é o do negócio, a conta sai de quanto falta para o prazo (fim). Pelo celular em outro fuso, ou com o relógio errado, "amanhã às 9:00" virava "hoje às 9:00".
+  const quandoTxt = (p, fim) => { const la = Date.parse(`${p.data}T${p.hora}Z`) + (fim % 6e4) - fim + Date.now(), dia = (n) => (la ? new Date(la + n).toISOString().slice(0, 10) : ''), t = dia(0), a = dia(864e5); return `${p.data === t ? 'hoje' : p.data === a ? 'amanhã' : `${p.data.slice(8, 10)}/${p.data.slice(5, 7)}`} às ${p.hora}`; };
   /** O prazo do sinal acabou com a página aberta? 24/12: o código Pix continuava ali, a pessoa pagava, e só então lia que o horário já era. Confere com o servidor, porque o dono pode ter confirmado; sem internet, na dúvida, não paga. */
   async function prazoAcabou() {
     const x = (S.mine || S.done)?.sinal, t = S.done?.token || TOKEN;
@@ -538,7 +539,7 @@
     b.disabled = true; b.textContent = 'Avisando…';
     try {
       const r = await api(null, { acao: 'paguei', n: SLUG, b: S.done?.token || TOKEN }); // o que acabou de marcar vem antes: o link que abriu a página pode ser um quebrado
-      toast('Avisamos. Falta só a confirmação.', 'ok'); buzz([18, 60, 18]);
+      toast(r.agendamento?.situacao === 'confirmado' ? 'Avisamos o negócio que você pagou.' : 'Avisamos. Falta só a confirmação.', 'ok'); buzz([18, 60, 18]);
       if (S.mine) { S.mine = r.agendamento; renderMine(); } else { S.done.sinal = r.agendamento.sinal; $('.ag2-sinal').outerHTML = sinalHtml(S.done.sinal, S.info.negocio.nome); const l = $('.ag2-lead'); if (l) l.textContent = 'Agora é só esperar a confirmação.'; }
     } catch (e) { toast(e.message, 'bad'); b.disabled = false; b.textContent = 'Já paguei'; }
   }
@@ -556,7 +557,7 @@
     show(endPage(`<h2>Seu horário</h2>${ticket(m.servico, m.com || '', m.data, m.hora)}
         <p><span class="chip ${m.situacao === 'confirmado' ? 'ok' : m.situacao === 'cancelado' ? 'muted' : 'warn'}">${esc(label)}</span>${m.presenca ? ' <span class="chip ok">Você confirmou que vem</span>' : ''}${m.sinal_pago ? ' <span class="chip ok">Sinal recebido</span>' : ''}</p>
         ${m.sinal_venceu ? `<p class="ag2-note">O prazo para pagar o sinal acabou, e o horário voltou a ficar livre. Se você já pagou, fale com ${esc(n.nome)}.</p>` : ''}
-        ${sinalHtml(m.sinal, n.nome)}
+        ${sinalHtml(m.sinal, n.nome, m.situacao === 'confirmado')}
         ${m.pode_confirmar ? '<button type="button" class="ag2-go" id="mineOk">Confirmo que vou</button>' : ''}
         ${m.pode_cancelar ? calendarLinks(`${m.servico} · ${n.nome}`, m.inicio, m.fim, n.endereco) : ''}
         ${novo ? `<button type="button" class="ag2-go${m.pode_confirmar || m.sinal ? ' ghost' : ''}" id="mineNew">Marcar ${m.situacao === 'cancelado' ? 'outro' : 'mais um'} horário</button>` : ''}

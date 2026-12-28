@@ -581,12 +581,23 @@
     e.preventDefault();
     const f = new FormData(e.target);
     const btn = $('button[type=submit]', e.target);
-    $('#loginError').textContent = '';
+    $('#loginError').textContent = ''; $('#loginError').className = 'error';
     btn.disabled = true;
     const { error } = await sb.auth.signInWithPassword({ email: String(f.get('email')).trim(), password: String(f.get('password')) });
     btn.disabled = false;
+    if (error && /email not confirmed/i.test(error.message)) return void faltaConfirmar(String(f.get('email')).trim());
     if (error) $('#loginError').textContent = /invalid/i.test(error.message) ? 'E-mail ou senha errados.' : friendly(error);
   };
+  /** Conta criada e e-mail nunca confirmado: antes, o app só dizia que faltava confirmar, e quem não achava o e-mail não tinha saída (28/12). */
+  function faltaConfirmar(email) {
+    const out = $('#loginError'); out.innerHTML = `Falta confirmar o e-mail. Abra o e-mail que mandamos para <b>${esc(email)}</b> e toque no botão. Se não achar, olhe no spam. <button type="button" class="link-btn" id="againBtn">Mandar o e-mail de novo</button>`;
+    $('#againBtn').onclick = async (e) => {
+      e.currentTarget.disabled = true;
+      const { error } = await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: location.origin + '/app/' } });
+      if (!error) out.className = 'hint';
+      out.textContent = error ? friendly(error) : `Mandamos de novo para ${email}. Olhe também a caixa de spam e abra só o e-mail mais novo.`;
+    };
+  }
 
   // "Esqueci minha senha" (27/11): manda um link para o e-mail; o link volta para o app e pede a senha nova.
   $('#forgotBtn')?.addEventListener('click', async (e) => {
@@ -596,6 +607,7 @@
     btn.disabled = true;
     const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/app/' });
     btn.disabled = false;
+    out.className = !error || error.status === 429 || /rate|limit|security purposes/i.test(error.message) ? 'hint' : 'error'; // deu certo não é vermelho (28/12)
     out.textContent = error && /sending/i.test(error.message) ? 'Não deu para mandar o e-mail agora. Tente de novo daqui a alguns minutos.'
       : error && error.status !== 429 && !/rate|limit|security purposes/i.test(error.message) ? friendly(error)
       : `Se ${email} tiver conta no Entre, chega um e-mail com o link para criar a senha nova. Olhe também a caixa de spam.`;
@@ -673,7 +685,7 @@
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return void (erro.textContent = 'Confira o e-mail.');
       if (!passOk(senha)) return void (erro.textContent = PASS_RULE);
       b.disabled = true; erro.textContent = '';
-      const { data, error } = await sb.auth.signUp({ email: mail, password: senha, options: { emailRedirectTo: location.origin + '/app/' } });
+      const { data, error } = await sb.auth.signUp({ email: mail, password: senha, options: { emailRedirectTo: location.origin + '/app/', data: { termos_de: '2026-12-22', privacidade_de: '2026-12-28', aceitou_em: new Date().toISOString() } } }); // 28/12: qual versão dos termos a pessoa aceitou, e quando
       b.disabled = false; email = mail;
       if (error) return void (erro.textContent = /already registered/i.test(error.message) ? 'Esse e-mail já tem conta. Toque em "Já tenho conta no Entre".' : friendly(error));
       if (data.session) return void entrar(); // sem confirmação de e-mail: o app já abre sozinho
@@ -696,6 +708,8 @@
     sb.auth.onAuthStateChange((event, session) => {
       S.session = session;
       if (event === 'SIGNED_OUT') store.set('agenda', ''); // saiu da conta: a agenda não fica no aparelho
+      if (event === 'SIGNED_OUT') store.set('comeco', '');
+      if (!session) FOTOS.clear(); // a foto de cliente não fica para quem entrar depois (28/12)
       // Sem internet a sessão vencida não renova e chega vazia, mas a pessoa não saiu: a agenda salva ainda está aqui.
       if (!session && event !== 'SIGNED_OUT' && !RECOVERY && savedAgenda()) return showOffline();
       // Veio pelo link de "esqueci minha senha": primeiro cria a senha nova, depois abre o app.
@@ -1424,9 +1438,19 @@
     const n = parseBR(v);
     return Number.isFinite(n) && n > 0 && n <= 100000 ? Math.round(n * 100) : null; // teto de R$ 100 mil (o banco recusa valores absurdos)
   };
+  /** 28/12: "50-90", "80 a 100", "a partir de 80", "80 em diante": vale o menor, e a observação do serviço diz à secretária e ao link que ele varia. Sem o valor na frase, um reajuste não a deixa velha. */
+  const NOTA_VARIA = 'Preço a partir de. O valor certo a equipe confirma com você.';
+  const menorDe = (v) => {
+    const s = String(v || '').trim(), f = /^(?:de\s+)?(?:r\$\s*)?(\d[\d.,]*)\s*(?:-|–|—|a|at[ée]|ou)\s*(?:r\$\s*)?(\d[\d.,]*)\s*(?:reais)?$/i.exec(s);
+    if (f) return parseBR(f[1]) < parseBR(f[2]) ? f[1] : null;
+    const d = /^(?:a partir de|desde)\s+(?:r\$\s*)?(\d[\d.,]*)\s*(?:reais)?$/i.exec(s) || /^(?:de\s+)?(?:r\$\s*)?(\d[\d.,]*)\s*(?:reais)?\s*(?:\+|(?:em|para|pra) (?:diante|cima))$/i.exec(s);
+    return d ? d[1] : null;
+  };
+  const semNota = (n) => String(n || '').replace(NOTA_VARIA, '').trim();
+  const comNota = (n) => [NOTA_VARIA, semNota(n)].filter(Boolean).join(' ').slice(0, 500);
   /** O preço do jeito que a pessoa escreveu. Devolve centavos (0 = grátis, null = vazio) ou explica o que falta. Antes, "oitenta" sumia sem aviso e "50-90" virava R$ 5.090. */
   function lerPreco(v, nome = '') {
-    const s = String(v || '').trim(), diz = (x) => new Error(nome ? `${nome}: ${x}` : x.charAt(0).toUpperCase() + x.slice(1)); if (!s) return null;
+    const s = String(menorDe(v) ?? v ?? '').trim(), diz = (x) => new Error(nome ? `${nome}: ${x}` : x.charAt(0).toUpperCase() + x.slice(1)); if (!s) return null;
     if (!/\d/.test(s)) { if (/gr[aá]tis|gratuit/i.test(s)) return 0; throw diz('não entendi o preço. Escreva só o número, por exemplo 80.'); }
     const c = parseBR(s.replace(/[.,]+$/, ''));
     if (Number.isNaN(c)) throw diz('escreva um preço só. Se ele varia, ponha o menor.');
@@ -1453,7 +1477,12 @@
         const f = e.target.dataset.mf;
         if (f === 'on') { it.on = e.target.checked; row.classList.toggle('off', !it.on); }
         if (f === 'name') it.name = e.target.value;
-        if (f === 'price') { it.cru = e.target.value; it.price = semErro(() => lerPreco(it.cru)); }
+        if (f === 'price') {
+          it.cru = e.target.value; it.price = semErro(() => lerPreco(it.cru));
+          const varia = menorDe(it.cru) != null, d = $('[data-varia]', row); it.obs = varia ? comNota(it.obs) : semNota(it.obs);
+          if (d) d.hidden = !varia; else if (varia) row.insertAdjacentHTML('beforeend', '<small class="muted wz-varia" data-varia></small>');
+          if (varia) $('[data-varia]', row).textContent = `Vai aparecer: a partir de ${brl(it.price)}`;
+        }
         if (f === 'dur') it.dur = Number(e.target.value);
         onChange?.();
       };
@@ -1494,7 +1523,7 @@
       for (const it of chosen) {
         const old = S.services.find((s) => normName(s.name) === normName(it.name));
         if (old) {
-          must(await sb.from('services').update({ price_cents: it.price, duration_min: it.dur, active: true, notes: old.notes || it.obs }).eq('id', old.id));
+          must(await sb.from('services').update({ price_cents: it.price, duration_min: it.dur, active: true, notes: menorDe(it.cru) != null ? comNota(old.notes) : old.notes || it.obs }).eq('id', old.id));
           if (!S.links.some((l) => l.service_id === old.id) && staffIds.length) fresh.push(old.id);
         } else {
           // O código do serviço é o mesmo em todas as tentativas: com sinal ruim, tocar de novo repetia os que já tinham entrado, e os primeiros ficavam sem ninguém que faz (24/12).
@@ -1537,6 +1566,39 @@
     longo: { label: 'Seg a sáb, 8h às 20h', rows: [1, 2, 3, 4, 5, 6].map((w) => [w, '08:00', '20:00']) },
     semana: { label: 'Seg a sex, 8h às 18h', rows: [1, 2, 3, 4, 5].map((w) => [w, '08:00', '18:00']) },
   };
+  /** "Outro horário" do primeiro acesso: cada bloco = dias + das … às …. Devolve as linhas do banco. Passou da meia-noite, o resto vai para o dia seguinte. */
+  function blocosEmLinhas(blocos) {
+    const l = [];
+    for (const { dias, a, b } of blocos) {
+      if (!dias.length) throw new Error('Toque nos dias em que você atende.');
+      if (!a || !b || a === b) throw new Error('Confira a hora de abrir e a de fechar.');
+      for (const w of dias) { if (b > a) l.push([w, a, b]); else { l.push([w, a, '23:59']); if (b > '00:00') l.push([(w + 1) % 7, '00:00', b]); } }
+    }
+    for (let w = 0; w < 7; w++) {
+      const d = l.filter((x) => x[0] === w).sort((x, y) => x[1].localeCompare(y[1])), no = w === 0 || w === 6 ? 'no' : 'na';
+      if (d.some((x, i) => i && x[1] < d[i - 1][2])) throw new Error(`Dois horários se misturam ${no} ${WD[w].toLowerCase()}. Confira.`);
+      if (d.length > 2 && d[0][1] === '00:00' && l.some((x) => x[0] === (w + 6) % 7 && x[2] === '23:59')) throw new Error(`Com a madrugada, ${no.slice(1)} ${WD[w].toLowerCase()} fica com três turnos, e cabem dois. Termine à meia-noite (00:00) ou junte os turnos.`);
+      if (d.length > 2) throw new Error(`Cabem até dois turnos por dia. Confira ${no.slice(1)} ${WD[w].toLowerCase()}.`);
+    }
+    return l;
+  }
+  /** "das 9h às 6h" quase sempre queria dizer 6 da tarde (28/12). Quem fecha depois das 5 da manhã confirma antes. '' = nada estranho. */
+  function viradaEstranha(blocos) {
+    const h = (x) => `${Number(x.slice(0, 2))}h${x.slice(3, 5) === '00' ? '' : x.slice(3, 5)}`, x = blocos.find(({ a, b }) => a && b && b < a && b > '05:00'); if (!x) return '';
+    const tarde = `${String(Number(x.b.slice(0, 2)) + 12).padStart(2, '0')}:${x.b.slice(3, 5)}`;
+    return `Você atende das ${h(x.a)} até as ${h(x.b)} do dia seguinte?${x.b < '12:00' && tarde > x.a ? `\n\nSe você fecha às ${h(tarde)}, toque em Cancelar e ponha ${tarde}.` : ''}`;
+  }
+  /** "Ter a sáb, 9h às 19h" · um pedaço para cada grupo de dias com as mesmas horas. */
+  function horasTxt(linhas) {
+    const h = (x) => `${Number(x.slice(0, 2))}h${x.slice(3, 5) === '00' ? '' : x.slice(3, 5)}`, cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+    const vira = (w) => linhas.find((x) => x[0] === (w + 1) % 7 && x[1].startsWith('00:00')); // o resto da madrugada pertence ao dia de antes
+    const dia = (w) => linhas.filter((x) => x[0] === w && !(x[1].startsWith('00:00') && linhas.some((y) => y[0] === (w + 6) % 7 && y[2].startsWith('23:59')))).sort((x, y) => x[1].localeCompare(y[1]))
+      .map((x) => { const f = !x[2].startsWith('23:59') ? h(x[2]) : vira(w) ? h(vira(w)[2]) : 'meia-noite'; return `${h(x[1])} ${/^(meia|1h)/.test(f) ? 'à' : 'às'} ${f}`; }).join(' e ');
+    const grupos = [];
+    for (const w of WEEK_ORDER) { const d = dia(w); if (!d) continue; const g = grupos.find((x) => x.d === d); if (g) g.w.push(w); else grupos.push({ d, w: [w] }); }
+    return grupos.map(({ d, w }) => { const i = w.map((x) => WEEK_ORDER.indexOf(x)), segue = i.every((x, k) => !k || x === i[k - 1] + 1); return `${cap(w.length > 2 && segue ? `${WDS[w[0]]} a ${WDS[w.at(-1)]}` : joinE(w.map((x) => WDS[x])))}, ${d}`; }).join(' · ');
+  }
+  const wizHoras = (W) => (W.hours === 'outro' ? { rows: semErro(() => blocosEmLinhas(W.blocos)) || [], get label() { return horasTxt(this.rows); } } : W.hours ? HOURS_PRESETS[W.hours] : { rows: [], label: '' });
   // Desenhos que flutuam no fundo do primeiro acesso (os mesmos dos temas por ramo; gerado de real/ferramentas/temas_ramo.py).
   const RAMO_ICONS = {"navalha": ["<circle cx=\"6\" cy=\"6.5\" r=\"2.8\"/><circle cx=\"6\" cy=\"17.5\" r=\"2.8\"/><path d=\"M8.4 8 20 17.5M8.4 16 20 6.5M12.5 12h.01\"/>", "<path d=\"M3 9h12.5v4.5H6.5A3.5 3.5 0 0 1 3 10z\"/><path d=\"M15.5 11.3 21.5 17\"/><circle cx=\"15.5\" cy=\"11.3\" r=\".8\"/>", "<path d=\"M12 10.5c-1.6-2.4-5.2-2.6-7.2-.2-.9 1.1-1.9 1.4-2.8.9.6 2.9 4.6 4.1 7.4 2.3 1.2-.8 2-1.6 2.6-2.6.6 1 1.4 1.8 2.6 2.6 2.8 1.8 6.8.6 7.4-2.3-.9.5-1.9.2-2.8-.9-2-2.4-5.6-2.2-7.2.2z\"/>", "<path d=\"M3 7.5h18v3.5H3zM5 11v6M7.5 11v6M10 11v6M12.5 11v6M15 11v6M17.5 11v6M20 11v4\"/>", "<rect x=\"9\" y=\"5\" width=\"6\" height=\"14\" rx=\"1\"/><path d=\"M8 5h8M8 19h8M12 3v2M12 19v2M9 9.5l6-3M9 13.5l6-3M9 17.5l6-3\"/>"], "pet": ["<ellipse cx=\"6.5\" cy=\"10\" rx=\"1.7\" ry=\"2.1\"/><ellipse cx=\"10.2\" cy=\"6.6\" rx=\"1.7\" ry=\"2.2\"/><ellipse cx=\"14.6\" cy=\"6.6\" rx=\"1.7\" ry=\"2.2\"/><ellipse cx=\"18.1\" cy=\"10\" rx=\"1.7\" ry=\"2.1\"/><path d=\"M12.4 11.5c-2.6 0-5.2 3.4-5.2 5.9 0 1.6 1.2 2.4 2.6 2.1 1-.2 1.7-.6 2.6-.6s1.6.4 2.6.6c1.4.3 2.6-.5 2.6-2.1 0-2.5-2.6-5.9-5.2-5.9z\"/>", "<path d=\"M7 7.5c1.2-1.3 3-2 5-2s3.8.7 5 2c.8 1 1 2.3 1 3.5v3c0 3.6-2.7 6.5-6 6.5s-6-2.9-6-6.5v-3c0-1.2.2-2.5 1-3.5z\"/><path d=\"M7 7.5C5 7 3 8.5 3 11.8c0 2 1 3.7 2.5 3.7.8 0 1.2-.8 1.4-1.8M17 7.5c2-.5 4 1 4 4.3 0 2-1 3.7-2.5 3.7-.8 0-1.2-.8-1.4-1.8\"/><path d=\"M10 11.5h.01M14 11.5h.01M10.6 15h2.8L12 16.5zM12 16.5v1.3\"/>", "<path d=\"M8.6 9.8 14.2 15.4\"/><path d=\"M8.6 9.8a2.2 2.2 0 1 0-3-1.9 2.2 2.2 0 1 0 1.9 3zM14.2 15.4a2.2 2.2 0 1 0 3 1.9 2.2 2.2 0 1 0-1.9-3z\"/>", "<path d=\"M5.2 9.5 5 4l4.2 3.1a9 9 0 0 1 5.6 0L19 4l-.2 5.5c.8 1.2 1.2 2.6 1.2 4 0 3.9-3.6 6.5-8 6.5s-8-2.6-8-6.5c0-1.4.4-2.8 1.2-4z\"/><path d=\"M9.3 13h.01M14.7 13h.01M11 15.6l1 .8 1-.8M2 13.5l3.2.5M2.5 16.5l3-1M22 13.5l-3.2.5M21.5 16.5l-3-1\"/>", "<path d=\"M12 20s-7.5-4.6-7.5-10.3A4 4 0 0 1 12 7.2a4 4 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z\"/>"], "sorriso": ["<path d=\"M12 5.6C10.6 4.2 9.1 3.6 7.6 3.6 5 3.6 3.5 5.6 3.5 8.2c0 2.3 1 3.8 1.5 5.8.6 2.6 1 6.4 2.5 6.4s1.9-3.1 2.5-5c.4-1.2 1.1-1.5 2-1.5s1.6.3 2 1.5c.6 1.9 1 5 2.5 5s1.9-3.8 2.5-6.4c.5-2 1.5-3.5 1.5-5.8 0-2.6-1.5-4.6-4.1-4.6-1.5 0-3 .6-4.4 2z\"/>", "<path d=\"M2.5 16.5h11.5\"/><path d=\"M14 14.5h7.5v4H14zM15.5 14.5v-4M17.5 14.5v-4M19.5 14.5v-4M21.5 14.5v-3.2\"/>", "<path d=\"M12 3c.8 4.6 2.4 6.2 7 7-4.6.8-6.2 2.4-7 7-.8-4.6-2.4-6.2-7-7 4.6-.8 6.2-2.4 7-7zM19 16.5c.3 1.6.9 2.2 2.5 2.5-1.6.3-2.2.9-2.5 2.5-.3-1.6-.9-2.2-2.5-2.5 1.6-.3 2.2-.9 2.5-2.5z\"/>", "<circle cx=\"15.5\" cy=\"8.5\" r=\"4\"/><path d=\"M12.7 11.4 4 20\"/>", "<path d=\"M4 10.5c2.2 4.2 4.9 6.3 8 6.3s5.8-2.1 8-6.3M4 10.5c2.5.9 5.2 1.3 8 1.3s5.5-.4 8-1.3M8.5 11.6v2.6M12 11.8v3.5M15.5 11.6v2.6\"/>"], "salao": ["<circle cx=\"9\" cy=\"9.5\" r=\"5.5\"/><circle cx=\"9\" cy=\"9.5\" r=\"1.8\"/><path d=\"M14 6.5h6.5v6H14M12 14.4 11 21h3.2l.8-6.4M20.5 8.5H22M20.5 10.5H22\"/>", "<path d=\"M8 3c-3.2 4 3.2 6 0 10s3.2 6 0 8M12.5 3c-3.2 4 3.2 6 0 10s3.2 6 0 8M17 3c-3.2 4 3.2 6 0 10s3.2 6 0 8\"/>", "<circle cx=\"6\" cy=\"6.5\" r=\"2.8\"/><circle cx=\"6\" cy=\"17.5\" r=\"2.8\"/><path d=\"M8.4 8 20 17.5M8.4 16 20 6.5M12.5 12h.01\"/>", "<path d=\"M8.5 21h7v-8.5h-7zM8.5 12.5h7M9.8 12.5V7.8L14.2 5v7.5\"/>", "<circle cx=\"12\" cy=\"8.5\" r=\"5.5\"/><path d=\"M12 14v6.5M9 21h6M9.6 6.2a3 3 0 0 1 2.4-1.2\"/>"], "unhas": ["<path d=\"M10 2.5h4v5.5h-4zM8.6 8h6.8l1.6 3.2v7.8a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2v-7.8zM7 14h10\"/>", "<path d=\"M8.5 21.5V9a3.5 3.5 0 0 1 7 0v12.5\"/><path d=\"M10.2 9.4a1.8 1.8 0 0 1 3.6 0v2.6h-3.6z\"/>", "<path d=\"M12 3c.8 4.6 2.4 6.2 7 7-4.6.8-6.2 2.4-7 7-.8-4.6-2.4-6.2-7-7 4.6-.8 6.2-2.4 7-7zM19 16.5c.3 1.6.9 2.2 2.5 2.5-1.6.3-2.2.9-2.5 2.5-.3-1.6-.9-2.2-2.5-2.5 1.6-.3 2.2-.9 2.5-2.5z\"/>", "<path d=\"M4.6 18.2 16.8 4.4a1.6 1.6 0 0 1 2.4 2.1L7 20.3a1.6 1.6 0 0 1-2.4-2.1zM14 8.5l1.5 1.3M11.5 11.4 13 12.7M9 14.3l1.5 1.3\"/>", "<path d=\"M12 20s-7.5-4.6-7.5-10.3A4 4 0 0 1 12 7.2a4 4 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z\"/>"], "olhar": ["<path d=\"M2.5 13c2.5-4 6-6 9.5-6s7 2 9.5 6c-2.5 4-6 6-9.5 6s-7-2-9.5-6z\"/><circle cx=\"12\" cy=\"13\" r=\"2.7\"/><path d=\"M5.8 9.2 4.3 7.2M8.8 7.8 8.1 5.4M12 7.2V4.7M15.2 7.8l.7-2.4M18.2 9.2l1.5-2\"/>", "<path d=\"M3 12.5c3.6-4.2 9.6-5.4 18-2.5M3.4 13.6c3.8-3.4 9.4-4.2 16.4-2\"/>", "<path d=\"M8.5 2.5 11 16.5 12 21l1-4.5 2.5-14M10.3 12.5h3.4\"/>", "<path d=\"M3 10c2.5 3 5.6 4.5 9 4.5s6.5-1.5 9-4.5M6.2 12.9 4.8 15M9.5 14.2 9 16.6M14.5 14.2l.5 2.4M17.8 12.9 19.2 15\"/>", "<path d=\"M12 3c.8 4.6 2.4 6.2 7 7-4.6.8-6.2 2.4-7 7-.8-4.6-2.4-6.2-7-7 4.6-.8 6.2-2.4 7-7zM19 16.5c.3 1.6.9 2.2 2.5 2.5-1.6.3-2.2.9-2.5 2.5-.3-1.6-.9-2.2-2.5-2.5 1.6-.3 2.2-.9 2.5-2.5z\"/>"], "pele": ["<path d=\"M12 3s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11zM9 14.5a3 3 0 0 0 2.5 3\"/>", "<path d=\"M5 19.5C5 11 10.6 5 20 4.5 19.6 13.6 13.6 19.6 5 19.5zM5 19.5 14 10\"/>", "<ellipse cx=\"12\" cy=\"18.3\" rx=\"7.5\" ry=\"2.6\"/><ellipse cx=\"12\" cy=\"12.8\" rx=\"5.3\" ry=\"2.3\"/><ellipse cx=\"12\" cy=\"8\" rx=\"3.3\" ry=\"1.9\"/>", "<path d=\"M12 5.5c2.5 2.6 2.5 8.4 0 12.5-2.5-4.1-2.5-9.9 0-12.5zM12 18c-3.2 0-7.2-2.2-8.2-7.2 3.2 0 6.8 2.2 8.2 7.2zM12 18c3.2 0 7.2-2.2 8.2-7.2-3.2 0-6.8 2.2-8.2 7.2z\"/>", "<path d=\"M12 3c.8 4.6 2.4 6.2 7 7-4.6.8-6.2 2.4-7 7-.8-4.6-2.4-6.2-7-7 4.6-.8 6.2-2.4 7-7zM19 16.5c.3 1.6.9 2.2 2.5 2.5-1.6.3-2.2.9-2.5 2.5-.3-1.6-.9-2.2-2.5-2.5 1.6-.3 2.2-.9 2.5-2.5z\"/>"], "consultorio": ["<path d=\"M5.5 3.5v5.5a4 4 0 0 0 8 0V3.5M4.5 3.5h2M12.5 3.5h2M9.5 13v2.5a5 5 0 0 0 10 0v-3.2\"/><circle cx=\"19.5\" cy=\"10.5\" r=\"2\"/>", "<path d=\"M2 12.5h5l2-5 3.2 10 2.3-5H22\"/>", "<path d=\"M9 3.5h6v5.5h5.5v6H15v5.5H9V15H3.5V9H9z\"/>", "<path d=\"M8.6 19.4a3.6 3.6 0 0 1-5.1-5.1l10.8-10.8a3.6 3.6 0 0 1 5.1 5.1zM8.9 8.9l6.2 6.2\"/>", "<path d=\"M12 20s-7.5-4.6-7.5-10.3A4 4 0 0 1 12 7.2a4 4 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z\"/>"], "movimento": ["<path d=\"M6.5 7v10M3.8 9.4v5.2M17.5 7v10M20.2 9.4v5.2M6.5 12h11\"/>", "<path d=\"M8.3 10.2V7.5a3.7 3.7 0 0 1 7.4 0v2.7\"/><path d=\"M8 19.8a6 6 0 1 1 8 0z\"/>", "<circle cx=\"12\" cy=\"13.5\" r=\"7\"/><path d=\"M12 13.5V10M10 3h4M12 3v3.5M18 7.2l1.6-1.6\"/>", "<path d=\"M2 12.5h5l2-5 3.2 10 2.3-5H22\"/>", "<path d=\"M3 16.5h16.8a1.7 1.7 0 0 0 .2-3.3l-5-1.4-2.5-4.3H9.8c-.3 1.6-1.6 2.6-3.3 2.6-1.3 0-2.3-.5-3-1.4zM3 19h18M10.5 11.5l1.2-1M12.5 12.8l1.2-1\"/>"], "tattoo": ["<path d=\"M7 6.5c0 4.3 2.2 7 5 7s5-2.7 5-7c-1.4.9-2.9 1-3.7.1L12 4.5l-1.3 2.1c-.8.9-2.3.8-3.7-.1zM9.8 8.8c.5 1.1 1.3 1.7 2.2 1.7s1.7-.6 2.2-1.7M12 13.5V21M12 17.5c-2-2-4.2-2.1-5.4-1.1 1.6 1.6 3.4 1.7 5.4 1.1zM12 18.8c1.6-2 3.8-2.5 5.3-1.6-1.5 1.5-3.2 1.9-5.3 1.6z\"/>", "<circle cx=\"12\" cy=\"4.6\" r=\"1.9\"/><path d=\"M12 6.5v14.5M8 10h8M4.2 13.2c0 4.4 3.5 7.8 7.8 7.8s7.8-3.4 7.8-7.8M4.2 13.2 2.6 14.8M4.2 13.2l1.6 1.6M19.8 13.2l-1.6 1.6M19.8 13.2l1.6 1.6\"/>", "<path d=\"M12 3.2l2.6 5.5 6 .8-4.4 4.1 1.1 6L12 16.7l-5.3 2.9 1.1-6-4.4-4.1 6-.8z\"/>", "<path d=\"M12 19s-6.5-4-6.5-9a3.5 3.5 0 0 1 6.5-2.2A3.5 3.5 0 0 1 18.5 10c0 5-6.5 9-6.5 9zM3 20 21 4M18 4h3v3M3 20l1-3M3 20l3-1\"/>", "<path d=\"M14.5 3.5 20.5 9.5 17.5 12.5 11.5 6.5zM12.8 7.8 5.5 15.1l3.4 3.4 7.3-7.3M5.5 15.1 3 21l5.9-2.5M17.5 4.5l2-2\"/>"], "terapia": ["<path d=\"M3 4.5h11v7.5H8l-3 3v-3H3zM10 15v2.5h6l3 3v-3h2V10h-4.5\"/>", "<path d=\"M12 21v-9M12 12c0-3.6-2.6-6-6.5-6 0 3.6 2.6 6 6.5 6zM12 14.5c0-3 2.2-5 5.5-5 0 3-2.2 5-5.5 5zM8 21h8\"/>", "<circle cx=\"12\" cy=\"12\" r=\"3.8\"/><path d=\"M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8\"/>", "<path d=\"M7 18.5h10a4 4 0 0 0 .6-8A6 6 0 0 0 6.2 11 3.8 3.8 0 0 0 7 18.5z\"/>", "<path d=\"M12 20s-7.5-4.6-7.5-10.3A4 4 0 0 1 12 7.2a4 4 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z\"/>"], "entre": ["<path d=\"M3 4.5h11v7.5H8l-3 3v-3H3zM10 15v2.5h6l3 3v-3h2V10h-4.5\"/>", "<path d=\"M12 3c.8 4.6 2.4 6.2 7 7-4.6.8-6.2 2.4-7 7-.8-4.6-2.4-6.2-7-7 4.6-.8 6.2-2.4 7-7zM19 16.5c.3 1.6.9 2.2 2.5 2.5-1.6.3-2.2.9-2.5 2.5-.3-1.6-.9-2.2-2.5-2.5 1.6-.3 2.2-.9 2.5-2.5z\"/>", "<path d=\"M12 20s-7.5-4.6-7.5-10.3A4 4 0 0 1 12 7.2a4 4 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z\"/>", "<path d=\"M12 3.2l2.6 5.5 6 .8-4.4 4.1 1.1 6L12 16.7l-5.3 2.9 1.1-6-4.4-4.1 6-.8z\"/>", "<circle cx=\"12\" cy=\"12\" r=\"3.8\"/><path d=\"M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8\"/>"]};
   // ------------------------------------------------------------------ primeiro acesso, com cara de aplicativo
@@ -1673,18 +1735,19 @@
     const biz = W.name.trim() || 'Seu negócio';
     const items = wizServices(W).list;
     const svc = items.find((it) => it.price != null) || null;
-    const rows = (HOURS_PRESETS[W.hours] || HOURS_PRESETS.comercial).rows;
+    const rows = W.linhas || wizHoras(W).rows;
     const today = new Date().getDay();
     const m0 = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)), dur = svc?.dur || 30;
     // O primeiro dia em que há três horários onde o serviço cabe. 24/12: no sábado até as 13h, ela oferecia coloração de 2 horas às 11h30.
+    const resto = (r) => r[1].startsWith('00:00') && rows.some((y) => y[0] === (r[0] + 6) % 7 && y[2].startsWith('23:59')); // a madrugada que sobrou da noite de antes não é o começo do dia
     let day = 1, row = null;
-    for (const folga of [60, -Infinity]) { for (day = 1; day <= 7 && !row; day++) row = rows.find((r) => r[0] === (today + day) % 7 && m0(r[2]) - m0(r[1]) - dur >= folga); if (row) { day--; break; } }
+    for (const folga of [60, -Infinity]) { for (day = 1; day <= 7 && !row; day++) row = rows.find((r) => r[0] === (today + day) % 7 && !resto(r) && m0(r[2]) - m0(r[1]) - dur >= folga); if (row) { day--; break; } }
     const wd = (today + day) % 7;
     const when = day === 1 ? 'amanhã' : `${wd === 0 || wd === 6 ? 'no' : 'na'} ${WD[wd].toLowerCase()}`;
     const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
     const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-    const open = row ? m0(row[1]) : 540, close = row ? m0(row[2]) : 1080;
-    const cabe = (l) => l.every((x) => x + dur <= close), t = ([[open, open + 60, open + 150], [open, open + 60, open + 120]].find(cabe) || [open, open + 30, open + 60]).map(hm);
+    const open = row ? m0(row[1]) : 540, close = !row ? 1080 : row[2].startsWith('23:59') ? 1440 : m0(row[2]);
+    const cabe = (l) => l.every((x) => x + dur <= close), t = ([[open, open + 60, open + 150], [open, open + 60, open + 120]].find(cabe) || [open, ...[open + 30, open + 60].filter((x) => x + dur <= close)]).map(hm), meio = t[Math.min(1, t.length - 1)]; // só hora que cabe: das 23h em diante, ela oferecia "24:00" (28/12)
     const short = (x) => (x.endsWith(':00') ? `${Number(x.slice(0, 2))}h` : `${Number(x.slice(0, 2))}h${x.slice(3)}`);
     const H = (x) => `<mark>${esc(x)}</mark>`;
     const e = esc;
@@ -1692,11 +1755,11 @@
     return {
       msgs: [
         { who: 'in', html: e(`Oi! Tem horário ${when}${svc ? ` pra ${svcLow}` : ''}?`) },
-        { who: 'out', html: `${e(biz)} aqui! ${svc ? `${e(svc.name)} sai ${H(money(svc.price))} e leva ${H(durLabel(svc.dur))}. ` : ''}${e(cap(when))} tenho ${H(t[0])}, ${H(t[1])} e ${H(t[2])}. Qual fica melhor?` },
-        { who: 'in', html: e(`${short(t[1])}!`) },
-        { who: 'out', html: `Fechado! Anotei ${svc ? e(svcLow) + ' ' : ''}${e(when)} às ${H(t[1])}. Assim que confirmarem, eu te aviso por aqui.` },
+        { who: 'out', html: `${e(biz)} aqui! ${svc ? `${e(svc.name)} sai ${H(money(svc.price))} e leva ${H(durLabel(svc.dur))}. ` : ''}${e(cap(when))} tenho ${joinE(t.map(H))}. ${t.length > 1 ? 'Qual fica melhor?' : 'Pode ser?'}` },
+        { who: 'in', html: e(`${short(meio)}!`) },
+        { who: 'out', html: `Fechado! Anotei ${svc ? e(svcLow) + ' ' : ''}${e(when)} às ${H(meio)}. Assim que confirmarem, eu te aviso por aqui.` },
       ],
-      notif: `${svc ? svc.name : 'Horário'} · ${when} às ${t[1]}`,
+      notif: `${svc ? svc.name : 'Horário'} · ${when} às ${meio}`,
     };
   }
   // 25/11: sem o mini celular durante as perguntas (telas limpas); a conversa aparece inteira no fim (tela "demo").
@@ -1828,15 +1891,32 @@
     requestAnimationFrame(tick);
   }
 
+  /** As respostas ficam neste aparelho até o cadastro terminar. Antes, fechar o app (ou o Voltar do celular) jogava tudo fora. */
+  function guardaRascunho(W) {
+    if (!NO_APP || W.step === 'oi' || W.step === 'demo') return;
+    const { logo, cover, save, saveErr, reading, trocou, ...r } = W; // imagens não cabem: a pessoa escolhe de novo
+    store.set('comeco', JSON.stringify({ uid: S.session?.user?.id, em: Date.now(), r: { ...r, saving: false, bizId: null, tinhaImagem: !!(logo || cover) } }));
+  }
+  /** "Mudar", no resumo: guarda como estava. A seta de voltar desiste da mudança (28/12). Antes ela ficava pela metade, sem conferir: negócio sem nome ou sem horário nenhum. */
+  function mudaDoResumo(W, step) {
+    const { logo, cover, save, saveErr, reading, trocou, antes, ...r } = W;
+    Object.assign(W, { antes: JSON.parse(JSON.stringify(r)), ret: 'resumo', step });
+  }
+  const desisteDaMudanca = (W) => { const volta = W.ret; Object.assign(W, W.antes, { step: volta, ret: null, antes: null }); };
+  function leRascunho() {
+    try { const x = JSON.parse(store.get('comeco') || 'null'); return x && x.uid === S.session?.user?.id && Date.now() - x.em < 7 * 864e5 && WIZ_ALL.includes(x.r.step) ? x.r : null; } catch { return null; }
+  }
   function showOnboarding() {
     show('onboard');
     const W = {
-      step: 'oi', kind: '', name: '', owner: '', wa: '', theme: 'entre', logo: null, cover: null, hours: 'comercial',
+      step: 'oi', kind: '', name: '', owner: '', wa: '', theme: 'entre', logo: null, cover: null, hours: '', blocos: [{ dias: [1, 2, 3, 4, 5], a: '09:00', b: '18:00' }],
       tone: 'leve', toneSkip: false, emoji: true, trato: 'voce', greet: '', solo: true, team: [], menu: null, menuSkip: false,
       // atraso, cancelamento e pagamento não são perguntados no cadastro curto: começam vazios (nada inventado).
       address: '', auto: false, notice: 60, late: 0, cancel: 0, rules: '', pays: {},
       pixKey: '', pixCity: '', sinal: false, sinalVal: '', saving: false, bizId: null,
     };
+    const salvo = leRascunho();
+    if (salvo) { Object.assign(W, salvo); toast(`Continuamos de onde você parou.${salvo.tinhaImagem ? ' Só a logo e a capa precisam ser escolhidas de novo, depois, em Ajustes › Aparência.' : ''}`, 'ok'); }
     const url = { logo: null, cover: null }; // prévia das imagens escolhidas (ainda não enviadas)
     const box = $('#onboard');
     box.classList.add('wizapp');
@@ -1854,6 +1934,7 @@
     const form = $('form', box), stage = $('#wzStage', box), phone = $('#wzPhone', box), floatL = $('.wz-float', box);
     const err = (m) => { $('#wErr', box).textContent = m; if (m) buzz([12, 40, 12]); };
     wizFloat(floatL, '');
+    for (const ev of ['input', 'click']) box.addEventListener(ev, () => guardaRascunho(W)); // o clique também: as opções são botões, e quem fechava logo depois de tocar perdia a escolha (28/12)
 
     // ---------- mini celular
     let chatSeq = 0, chatKey = '';
@@ -1917,7 +1998,7 @@
         case 'equipe': return `<h2>Quem atende aí?</h2>
             <div class="wz-list">${optBtn('solo', 1, W.solo, '<span><b>Só eu</b></span>')}${optBtn('solo', 0, !W.solo, '<span><b>Eu e mais gente</b></span>')}</div>
             ${W.solo ? '' : `<div class="team-list"><span class="team-chip me">${esc(firstName(W.owner) || 'Você')}</span>${W.team.map((n, i) => `<span class="team-chip">${esc(n)}<button type="button" data-team-rm="${i}" aria-label="Tirar ${esc(n)}">×</button></span>`).join('')}</div>
-              <div class="inline"><input id="wTeam" maxlength="60" placeholder="Nome de quem atende" aria-label="Nome de quem atende" autocomplete="off"><button type="button" class="btn" id="wTeamAdd">Adicionar</button></div>`}`;
+              <div class="inline"><input id="wTeam" maxlength="60" placeholder="Nome de quem atende" aria-label="Nome de quem atende" autocomplete="off" value="${esc(W.novo || '')}"><button type="button" class="btn" id="wTeamAdd">Adicionar</button></div>`}`;
         case 'servicos':
           if (W.reading) return `<h2>Lendo sua tabela…</h2>${readingHtml('Estou lendo os serviços e os preços da foto. Leva uns segundos.')}`;
           return `<h2>Seus serviços e preços</h2><p class="wz-sub wz-sub-top">A secretária só fala o que estiver aqui.</p>
@@ -1930,8 +2011,15 @@
               <label class="money-in"><span>R$</span><input data-mf="price" inputmode="decimal" placeholder="0,00" value="${esc(it.price != null ? (it.price / 100).toFixed(2).replace('.', ',') : it.cru || '')}" aria-label="Preço"></label></div>`).join('')}</div>
             <button type="button" class="btn ghost small" id="wMenuAdd">+ Outro serviço</button>`;
         case 'horario': return `<h2>${isSolo(W) ? 'Quando você atende?' : 'Quando vocês atendem?'}</h2>
-            <div class="wz-list">${Object.entries(HOURS_PRESETS).map(([k, h]) => optBtn('hours', k, W.hours === k, `<span><b>${esc(h.label)}</b></span>`)).join('')}</div>
-            <p class="wz-sub">Dá para ajustar dia por dia depois, em Ajustes.</p>`;
+            <div class="wz-list">${W.hours === 'outro' ? '' : Object.entries(HOURS_PRESETS).map(([k, h]) => optBtn('hours', k, W.hours === k, `<span><b>${esc(h.label)}</b></span>`)).join('')}
+              ${optBtn('hours', 'outro', W.hours === 'outro', '<span><b>Outro horário</b><small>Com almoço, à noite, fim de semana…</small></span>')}</div>
+            ${W.hours !== 'outro' ? '' : `${W.blocos.map((bl, i) => `<div class="rs-card wz-bl" data-bloco="${i}">
+              <div class="wz-dias" role="group" aria-label="Dias">${WEEK_ORDER.map((w) => `<button type="button" data-dia="${w}" aria-pressed="${bl.dias.includes(w)}" aria-label="${WD[w]}">${WDS[w]}</button>`).join('')}</div>
+              <div class="wz-hr"><span>das</span><input type="time" data-hf="a" value="${bl.a}" aria-label="Abre"><span>às</span><input type="time" data-hf="b" value="${bl.b}" aria-label="Fecha">${i ? '<button type="button" class="rs-edit" data-bltira>Tirar</button>' : ''}</div>
+              <small class="wz-vira" ${bl.b && bl.b < bl.a ? '' : 'hidden'}>Passa da meia-noite: vale até essa hora do dia seguinte.</small></div>`).join('')}
+            <button type="button" class="btn ghost small" data-hmais>+ Outro turno ou outro dia</button>
+            <button type="button" class="btn ghost small" data-hprontos>Ver os horários prontos</button>`}
+            ${W.hours === 'outro' ? '' : '<p class="wz-sub">Só atende com hora marcada? Ponha os dias e as horas em que você aceita marcar.</p>'}`;
         case 'endereco': return `<h2>Onde fica o seu negócio?</h2>
             <input class="wiz-input" id="wAddr" maxlength="200" autocomplete="street-address" aria-label="Endereço" placeholder="Rua, número, bairro, cidade" value="${esc(W.address)}">
             <p class="wz-sub">Atende on-line ou vai até a pessoa? Escreva assim mesmo, tipo "Atendimento on-line, por vídeo".</p>`;
@@ -1985,14 +2073,14 @@
               ${row('#1F7A57', '<path d="M5 6h14M5 12h14M5 18h9"/>', priced.length ? `${priced.length} ${priced.length === 1 ? 'serviço' : 'serviços'}` : 'Serviços',
                 priced.length ? priced.slice(0, 4).map((it) => esc(`${it.name} · ${durLabel(it.dur)} · ${it.price != null ? money(it.price) : 'sob consulta'}`)).join('<br>') + (priced.length > 4 ? `<br>e mais ${priced.length - 4}` : '') + (wizFora(W).length ? `<br>Sem preço, ela não oferece: ${esc(joinE(wizFora(W)))}` : '')
                   : 'Ainda sem preço. Os de exemplo ficam desligados até você pôr os preços.', 'servicos')}
-              ${row('#E8872F', '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', 'Horários', esc(HOURS_PRESETS[W.hours].label), 'horario')}
+              ${row('#E8872F', '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', 'Horários', esc(wizHoras(W).label), 'horario')}
               ${row('#2B5C8F', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7"/>', 'Quem atende', esc(joinE(people) || 'Você'), 'equipe')}
               ${row('#12241F', '<path d="M4 5h16v11H9l-5 4z"/>', 'Jeito de falar', esc(W.toneSkip ? 'Simpático e educado (padrão)' : `${T.label}${W.emoji ? ', com emoji de vez em quando' : ', sem emoji'}`), 'jeito')}
             </div>`;
         }
         case 'demo': {
           const hasPrice = wizServices(W).list.some((it) => it.price != null || W.menu?.fromPhoto);
-          return `<div class="dm-head"><span class="dm-kicker">Seu app está pronto</span><h2>Veja a sua secretária atendendo</h2></div>
+          return `<div class="dm-head"><span class="dm-kicker">Quase pronto</span><h2>Veja a sua secretária atendendo</h2></div>
             <div class="dm-phone" id="dmPhone"><div class="dm-screen">
               <div class="dm-bar"><span class="dm-av" id="wpLogo">${url.logo ? '' : esc(initials(W.name))}</span><span><b>${esc(W.name)}</b><small id="dmStatus">online</small></span></div>
               <div class="dm-body" id="dmBody"></div>
@@ -2036,6 +2124,7 @@
       box.dataset.step = W.step;
       err('');
       if (dir) W.trocou = Date.now();
+      guardaRascunho(W);
       const old = stage.querySelector('.wz-pane:not(.out-l):not(.out-r)');
       const pane = document.createElement('div');
       pane.className = 'wz-pane' + (dir && old ? (dir > 0 ? ' in-r' : ' in-l') : '') + (old ? '' : ' first');
@@ -2111,9 +2200,7 @@
       if (grow) await Promise.race([grow.finished.catch(() => null), new Promise((r) => setTimeout(r, 1200))]);
       try { await start(); } finally { drop(); }
       chime();
-      toast(`Tudo pronto, ${firstName(W.owner) || W.owner}. Seu app já está no ar.`, 'ok');
       if (res?.imgFail) setTimeout(() => toast('Uma imagem não subiu. Tente de novo em Ajustes › Aparência.', 'warn'), 3200);
-      else if (res && !res.active) setTimeout(() => toast('Agora coloque os preços em Ajustes › Serviços.', 'ok'), 3200);
     };
 
     const goStep = (dir) => {
@@ -2152,14 +2239,28 @@
       pick('kind', (v) => {
         W.kind = v; // 25/11: sem tema por ramo; o visual é um só, o do Entre
         if (!W.tonePicked) W.tone = KIND_TONE[W.kind] || 'leve';
-        if (!W.menu || (!W.menu.fromPhoto && !W.menu.touched && W.menu.kind !== W.kind)) W.menu = tplMenu(W.kind);
+        // 28/12: quem já tinha posto preço e trocava de ramo ficava com os serviços do ramo antigo, sem saber.
+        if (!W.menu || (!W.menu.fromPhoto && W.menu.kind !== W.kind && (!W.menu.touched || confirm(`Trocar a lista de serviços pela de ${KIND_SHORT[W.kind] || 'exemplo'}? O que você já preencheu na lista sai.`)))) W.menu = tplMenu(W.kind);
+        else W.menu.kind = W.kind; // preferiu ficar com a lista: não pergunta de novo
       });
       // Resumo: "Mudar" leva para a pergunta e o botão de baixo volta direto para o resumo
-      $$('[data-edit]', pane).forEach((b) => { b.onclick = () => { tick(); W.ret = 'resumo'; W.step = b.dataset.edit; draw(-1); }; });
+      $$('[data-edit]', pane).forEach((b) => { b.onclick = () => { tick(); mudaDoResumo(W, b.dataset.edit); draw(-1); }; });
       pick('tone', (v) => { W.tone = v; W.tonePicked = true; W.toneSkip = false; if (!W.emojiPicked) W.emoji = v !== 'formal'; });
       pick('emoji', (v) => { W.emoji = v === '1'; W.emojiPicked = true; });
       pick('trato', (v) => { W.trato = v; });
-      pick('hours', (v) => { W.hours = v; });
+      pick('hours', (v) => { const era = W.hours; W.hours = v; if (v === 'outro' || era === 'outro') return 'redraw'; });
+      $('[data-hprontos]', pane)?.addEventListener('click', () => { W.hours = ''; draw(0); });
+      $('[data-hmais]', pane)?.addEventListener('click', () => {
+        const [b0] = W.blocos, tarde = W.blocos.length === 1 && b0.b <= '13:00' && b0.b > b0.a; // fechou para o almoço: o segundo turno é nos mesmos dias
+        W.blocos.push(tarde ? { dias: [...b0.dias], a: '14:00', b: '18:00' } : { dias: W.blocos.some((x) => x.dias.includes(6)) ? [] : [6], a: '09:00', b: '13:00' });
+        draw(0); const l = $$('[data-bloco]', stage); l[l.length - 1].scrollIntoView({ block: 'center' });
+      });
+      $$('[data-bloco]', pane).forEach((el) => {
+        const bl = W.blocos[Number(el.dataset.bloco)];
+        $$('[data-dia]', el).forEach((x) => { x.onclick = () => { const w = Number(x.dataset.dia), tem = bl.dias.includes(w); bl.dias = tem ? bl.dias.filter((y) => y !== w) : [...bl.dias, w]; x.setAttribute('aria-pressed', String(!tem)); buzz(); tick(); }; });
+        $$('[data-hf]', el).forEach((x) => { x.addEventListener('input', () => { bl[x.dataset.hf] = x.value; $('.wz-vira', el).hidden = !(bl.a && bl.b && bl.b < bl.a); }); });
+        $('[data-bltira]', el)?.addEventListener('click', () => { W.blocos.splice(Number(el.dataset.bloco), 1); draw(0); });
+      });
       pick('auto', (v) => { W.auto = v === '1'; });
       pick('notice', (v) => { W.notice = Number(v); });
       pick('late', (v) => { W.late = Number(v); });
@@ -2175,7 +2276,7 @@
         setPhone(true);
       }; });
       // campos de texto: a conversa muda enquanto a pessoa digita
-      for (const [id, key] of [['#wName', 'name'], ['#wOwner', 'owner'], ['#wGreet', 'greet'], ['#wAddr', 'address'], ['#wPix', 'pixKey'], ['#wPixCity', 'pixCity'], ['#wSinal', 'sinalVal']]) {
+      for (const [id, key] of [['#wName', 'name'], ['#wOwner', 'owner'], ['#wWa', 'wa'], ['#wTeam', 'novo'], ['#wGreet', 'greet'], ['#wAddr', 'address'], ['#wPix', 'pixKey'], ['#wPixCity', 'pixCity'], ['#wSinal', 'sinalVal']]) {
         const el = $(id, pane);
         if (el) el.addEventListener('input', () => { W[key] = el.value; setPhone(false); });
       }
@@ -2186,7 +2287,7 @@
           if (n.length < 2) return err('Escreva o nome de quem atende.');
           if (W.team.length >= 15) return err('Dá para pôr até 15 pessoas agora. O resto, em Ajustes › Quem atende.');
           if ([W.owner, ...W.team].some((x) => normName(x) === normName(n))) return err('Essa pessoa já está na lista.');
-          buzz(); W.team.push(n); draw(0); setTimeout(() => $('#wTeam', stage)?.focus(), 30);
+          buzz(); W.team.push(n); W.novo = ''; draw(0); setTimeout(() => $('#wTeam', stage)?.focus(), 30);
         };
         $('#wTeamAdd', pane).onclick = addTeam;
         $('#wTeam', pane).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addTeam(); } });
@@ -2232,20 +2333,21 @@
       }
     };
 
+    const trocando = () => Date.now() - (W.trocou || 0) < 400; // toque duplo: o segundo passava por cima da pergunta seguinte
     $('#wBack', box).onclick = () => {
-      if (W.saving || W.step === 'demo') return;
+      if (W.saving || W.step === 'demo' || trocando()) return;
       buzz(); tick();
-      if (W.ret) { W.step = W.ret; W.ret = null; return draw(-1); } // estava corrigindo algo do resumo
+      if (W.ret) { desisteDaMudanca(W); return draw(-1); } // estava corrigindo algo do resumo
       goStep(-1);
     };
     $('#wOut', box).onclick = () => sb.auth.signOut();
     $('#wSkip', box).onclick = () => {
-      if (W.saving) return;
+      if (W.saving || trocando()) return;
       const s = W.step;
       if (s === 'whats') W.wa = '';
       if (s === 'jeito') W.toneSkip = true;
       if (s === 'saudacao') W.greet = '';
-      if (s === 'equipe') { W.solo = true; W.team = []; }
+      if (s === 'equipe') { W.solo = true; W.team = []; W.novo = ''; }
       if (s === 'servicos') W.menuSkip = true;
       if (s === 'endereco') W.address = '';
       if (s === 'confirma') W.auto = false;
@@ -2261,7 +2363,7 @@
     };
     form.onsubmit = async (e) => {
       e.preventDefault();
-      if (W.saving || Date.now() - (W.trocou || 0) < 400) return; // toque duplo: o segundo passava por cima da pergunta seguinte
+      if (W.saving || trocando()) return;
       const s = W.step, val = (id) => ($(id, stage)?.value || '').trim();
       err('');
       if (s === 'tipo' && !W.kind) return err('Toque numa das opções.');
@@ -2285,6 +2387,10 @@
           if (it.price == null && /(\p{L}{3,}\D*\d{2,}.*){2}/u.test(it.name)) { $$('[data-mf="name"]', stage)[i]?.focus(); return err('Um serviço por linha: o nome de um lado, o preço do outro. Para os outros, toque em "+ Outro serviço".'); }
         }
         W.menuSkip = false;
+      }
+      if (s === 'horario') {
+        if (!W.hours) return err('Toque no horário em que você atende.');
+        if (W.hours === 'outro') { try { blocosEmLinhas(W.blocos); } catch (e) { return err(e.message); } const p = viradaEstranha(W.blocos); if (p && !confirm(p)) return; }
       }
       if (s === 'pagamento' && !W.pays.pix) { W.pixKey = ''; W.pixCity = ''; W.sinal = false; }
       if (s === 'pix' && W.pixKey.trim()) {
@@ -2347,7 +2453,7 @@
       const names = [W.owner, ...(W.solo ? [] : W.team)].map((n) => n.trim().slice(0, 60))
         .filter((n) => n && !seen.has(normName(n)) && seen.add(normName(n)));
       const people = must(await sb.from('staff').insert(names.map((name) => ({ business_id: id, name }))).select('id'));
-      must(await sb.from('opening_hours').insert(HOURS_PRESETS[W.hours].rows.map(([w, o, c]) => ({ business_id: id, weekday: w, opens: o, closes: c }))));
+      must(await sb.from('opening_hours').insert(wizHoras(W).rows.map(([w, o, c]) => ({ business_id: id, weekday: w, opens: o, closes: c }))));
       // Serviços: os que a pessoa conferiu (com preço = já ligados) ou, se pulou, os de exemplo do ramo (desligados, sem preço).
       const sv = wizServices(W);
       rows = sv.list.length
@@ -2370,6 +2476,7 @@
       } catch (e) { console.error(e); imgFail = true; }
     }
     store.set('biz', id);
+    store.set('comeco', '');
     S.tab = 'inicio';
     const active = rows.filter((r) => r.active).length;
     if (!enter) return { active, imgFail }; // o primeiro acesso novo faz a entrada animada e chama start()
@@ -3287,7 +3394,7 @@
       const code = pixCode({ key: S.biz.pix_key, name: S.biz.name, city: S.biz.pix_city || 'BRASIL', cents });
       return {
         code,
-        text: `${hi(toWhom(b))} Para segurar o ${whose(b)} ${dayWords(p.date)} às ${p.time}${bkSvc(b) ? ' (' + bkSvc(b) + ')' : ''}, pedimos um sinal de ${money(cents)} pelo Pix${v ? ` até ${dayWords(v.date)} às ${v.time}` : ''}. `
+        text: `${hi(toWhom(b))} ${b.status === 'confirmed' ? 'Sobre' : 'Para segurar'} o ${whose(b)} ${dayWords(p.date)} às ${p.time}${bkSvc(b) ? ' (' + bkSvc(b) + ')' : ''}${b.status === 'confirmed' ? ', que já está confirmado:' : ','} pedimos um sinal de ${money(cents)} pelo Pix${v ? ` até ${dayWords(v.date)} às ${v.time}` : ''}. `
           + `É só copiar o código abaixo e colar no app do seu banco, em "Pix copia e cola". O valor entra como parte do pagamento.\n\n${code}`,
       };
     };
@@ -3295,6 +3402,7 @@
       <p class="pay-who"><b>${esc(bookingName(b))}</b><small>${esc(bkSvc(b))} · ${esc(whenLabel(b.starts_at))}${price ? ' · ' + esc(brl(price)) : ''}</small></p>
       <label>Valor do sinal<span class="money-big"><span>R$</span><input name="value" inputmode="decimal" autocomplete="off" maxlength="10" value="${esc(centsIn(def))}"></span></label>
       <p class="hint">O Pix vai para a sua chave (${esc(S.biz.pix_key)}). Quando cair na conta, abra o agendamento e toque em "${b.status === 'pending' ? 'O sinal caiu: confirmar e avisar' : 'Registrar sinal recebido'}".</p>
+      <p class="hint">${b.deposit_cents ? 'O link da pessoa já mostra este pedido.' : 'Ao mandar ou copiar, o pedido aparece também no link da pessoa.'}</p>
       <a class="btn primary block" id="depWa" target="_blank" rel="noopener">Mandar pelo WhatsApp</a>
       <button type="button" class="btn ghost block" id="depCopy">Copiar só o código Pix</button>
       ${b.deposit_cents ? '<button type="button" class="btn ghost block" id="depOff">Não pedir mais o sinal</button>' : ''}`);
@@ -3318,7 +3426,9 @@
     $('#depWa', form).addEventListener('click', (e) => { if (parseMoney(form.elements.value.value) > 0) return pediu(); e.preventDefault(); toast('Escreva o valor do sinal.', 'bad'); });
     // Pediu e desistiu (24/12): sem isto o link da pessoa continua dizendo "Falta o sinal", e o prazo pode liberar um horário que o dono quer manter.
     $('#depOff', form)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
-      if (!confirm('Não pedir mais o sinal deste horário? Ele some também do link da pessoa.')) return;
+      // A pessoa pode ter tocado em "Já paguei" com esta janela aberta: lê de novo antes de perguntar.
+      const { data: x } = await sb.from('bookings').select('deposit_claimed_at').eq('id', b.id).maybeSingle().then((r) => r, () => ({})), avisou = x ? x.deposit_claimed_at : b.deposit_claimed_at;
+      if (!confirm(avisou ? `${toWhom(b) || 'A pessoa'} avisou que já pagou este sinal. Confira no seu banco antes: se caiu, volte e registre. Mesmo assim, não pedir mais o sinal?` : 'Não pedir mais o sinal deste horário? Ele some também do link da pessoa.')) return;
       const nada = { deposit_cents: null, deposit_due_at: null, deposit_claimed_at: null }; must(await sb.from('bookings').update(nada).eq('id', b.id).is('paid_at', null));
       Object.assign(b, nada); toast('Este horário não pede mais sinal.', 'ok'); closeSheet(); go(S.tab, { quiet: true, keepScroll: true });
     }));
@@ -3449,6 +3559,91 @@
       [!!S.biz.owner_whatsapp, 'Informar seu WhatsApp para receber avisos', 'negocio'],
       [!!S.biz.wa_phone_number_id, 'Conectar o WhatsApp do negócio', 'whatsapp'],
     ];
+  }
+
+  // ---- Começo guiado: os passos que faltam depois das perguntas, na ordem, cada um numa janela só. Só para negócio criado a partir de GUIA_DE e ainda sem WhatsApp conectado.
+  const GUIA_DE = '2026-12-28'; // o dia em que isto foi ao ar
+  const GUIA_VERBO = { servicos: 'Pôr o preço', horarios: 'Escolher os horários', link: 'Ligar o meu link', teste: 'Ver a secretária responder', whatsapp: 'Pedir para conectar' };
+  function guiaPassos() {
+    const b = S.biz; if (!isOwner() || b.wa_phone_number_id || String(b.created_at || '') < GUIA_DE) return null;
+    const act = S.services.filter((s) => s.active), com = act.filter((s) => s.price_cents != null), l = [
+      ['servicos', 'Um serviço com preço', com.length > 0, com.length ? `${com[0].name}, ${com[0].price_cents ? money(com[0].price_cents) : 'grátis'}${act.length > 1 ? ` e mais ${act.length - 1}` : ''}` : 'A secretária só fala o que você cadastrar'],
+      ['horarios', 'Seus horários', S.hours.length > 0, S.hours.length ? horasTxt(S.hours.map((h) => [h.weekday, h.opens, h.closes])) : 'Quando você atende'],
+      ['link', 'Link para os clientes marcarem', linkOn(), linkOn() ? 'Ligado' : 'Já fica pronto. É só ligar'],
+      ['teste', 'Ver a secretária responder', store.get('testou.' + b.id) === '1', 'Uma amostra com os seus preços'],
+      ['whatsapp', 'Pedir para conectar o WhatsApp', !!b.wa_ask, b.wa_ask ? `Pedido enviado em ${billDm(b.wa_ask.at)}` : 'Num número só para ela. Pode ser um chip novo'],
+    ];
+    return l.every((x) => x[2]) ? null : l;
+  }
+  function guiaHtml(l) {
+    const falta = l.filter((x) => !x[2]).length, prox = l.find((x) => !x[2]);
+    return `<section class="card setup-banner" id="guia"><b class="sb-title">${falta === 1 ? 'Falta 1 passo' : `Faltam ${falta} passos`}</b>
+      <span class="sb-sub">No fim, a equipe Entre chama você para ligar a secretária.</span>
+      <div class="progress"><i style="width:${Math.round(((l.length - falta) / l.length) * 100)}%"></i></div>
+      <button type="button" class="btn primary block" id="guiaGo" data-guia="${prox[0]}">${GUIA_VERBO[prox[0]]}</button>
+      ${l.map(([k, t, ok, sub], i) => `<button type="button" class="check ${ok ? 'ok' : ''} ${k === prox[0] ? 'agora' : ''}" data-guia-ir="${k}"><i>${ok ? '✓' : i + 1}</i><span>${esc(t)}<small>${esc(sub)}</small></span><b>›</b></button>`).join('')}</section>`;
+  }
+  /** Abre o passo. Serviço e link têm janela própria; horário e WhatsApp usam as telas que já existem em Ajustes. */
+  function guiaAbre(k, feito) {
+    if (k === 'horarios' || k === 'whatsapp' || (feito && k !== 'teste')) { setTimeout(closeSheet, 350); return go('ajustes', { open: k }); } // fecha um instante depois: num toque duplo, o segundo caía na barra de baixo
+    return { servicos: guiaServicos, link: guiaLink, teste: guiaTeste }[k]();
+  }
+  const guiaSegue = () => { const prox = guiaPassos()?.find((x) => !x[2]); if (prox?.[0] !== 'whatsapp') go('inicio', { quiet: true }); if (prox) guiaAbre(prox[0]); else closeSheet(); };
+  function guiaServicos() {
+    const items = S.services.map((s) => ({ id: s.id, name: s.name, price: s.price_cents, dur: s.duration_min, ret: s.return_days, obs: '', on: true }));
+    const form = sheet('Quanto custa?', `<div data-passo="servicos"><p>Ponha o preço de pelo menos um. Pode trocar o nome também.</p>${menuReviewHtml(items)}
+      <p class="hint">Sem preço, o serviço fica desligado. Para deixar “sob consulta”, abra o serviço em Ajustes › Serviços e preços.</p></div>`, { submitText: 'Salvar e continuar', onSubmit: async () => {
+      const vai = items.filter((it) => it.on && it.name.trim().length >= 2 && lerPreco(it.cru ?? (it.price == null ? '' : String(it.price / 100).replace('.', ',')), it.name.trim()) != null);
+      if (!vai.length) throw new Error('Ponha o preço de pelo menos um serviço.');
+      for (const it of vai) must(await sb.from('services').update({ name: it.name.trim(), price_cents: it.price, duration_min: it.dur, active: true, ...(menorDe(it.cru) != null ? { notes: comNota(S.services.find((s) => s.id === it.id)?.notes) } : {}) }).eq('id', it.id));
+      await loadBizData(); guiaSegue(); return false;
+    } });
+    $$('.money-in input', form).forEach((x) => { x.placeholder = '0,00'; });
+    bindMenuReview(form, items);
+  }
+  /** Endereço do link a partir do nome. Nome curto demais ganha o ramo; endereço de outro negócio ganha um número. */
+  function guiaSlug(n = 1) {
+    let s = slugify(S.biz.name).slice(0, 36).replace(/-+$/, ''); if (s.length < 3) s = slugify(`${s} ${KIND_SHORT[S.biz.kind] || 'agenda'}`);
+    return S.biz.booking_slug || (n > 1 ? `${s}-${n}` : s);
+  }
+  function guiaLink() {
+    const form = sheet('Seu link de agendamento', `<div data-passo="link"><p>É uma página sua. A pessoa escolhe o serviço, o dia e a hora, e o pedido chega aqui para você confirmar.</p>
+      <div class="link-box" id="guUrl">${esc(bookingUrl(guiaSlug()))}</div>
+      <button type="button" class="btn primary block" id="guLink">Ligar o meu link</button>
+      <p class="hint">Depois, dá para mudar o endereço ou desligar em Ajustes › Link de agendamento.</p></div>`);
+    $('#guLink', form).onclick = (e) => busy(e.currentTarget, async () => {
+      for (let n = 1; ; n++) {
+        const { error } = await sb.from('businesses').update({ booking_slug: guiaSlug(n), booking_link_enabled: true }).eq('id', S.biz.id);
+        if (!error) break; if (error.code !== '23505' || n > 20) throw new Error(friendly(error));
+      }
+      await reloadBiz();
+      $('[data-passo]', form).innerHTML = `<p><span class="chip ok">Link ligado</span></p><div class="link-box">${esc(bookingUrl(S.biz.booking_slug))}</div>
+        <div class="link-actions"><button type="button" class="btn small" id="guCopia">Copiar link</button><a class="btn small" target="_blank" rel="noopener" href="${esc(bookingUrl(S.biz.booking_slug))}">Ver a página</a></div>
+        <p class="hint">Bom para a bio do Instagram. Ele também fica em Ajustes.</p><button type="button" class="btn primary block" id="guNext">Continuar</button>`;
+      $('[data-passo]', form).dataset.passo = 'link-ok';
+      $('#guCopia', form).onclick = () => copyText(bookingUrl(S.biz.booking_slug)); $('#guNext', form).onclick = guiaSegue;
+      go('inicio', { quiet: true });
+    });
+  }
+  // Um pedido comum do ramo que não vem nos serviços de exemplo: mostra o que ela faz quando não sabe.
+  const GUIA_FORA = { salao: 'progressiva', manicure: 'spa dos pés', barbearia: 'platinado', estetica: 'micropigmentação', clinica: 'exame de sangue', dentista: 'aparelho', pet: 'hotel para cachorro', academia: 'aula de dança', spa: 'acupuntura', tatuagem: 'remoção a laser', terapia: 'terapia de casal', outro: 'entrega' };
+  /** Amostra: monta as respostas com os preços e horários do negócio. Não usa IA e não manda mensagem para ninguém. */
+  function guiaTeste() {
+    const b = S.biz, act = S.services.filter((s) => s.active), svc = act.find((s) => s.price_cents != null), fora = act.some((s) => normName(s.name).includes(normName(GUIA_FORA[b.kind] || 'entrega'))) ? 'outro serviço' : GUIA_FORA[b.kind] || 'entrega';
+    const d = wizDemo({ name: b.name, linhas: S.hours.map((h) => [h.weekday, h.opens.slice(0, 5), h.closes.slice(0, 5)]), menu: { items: svc ? [{ on: true, name: svc.name, price: svc.price_cents, dur: svc.duration_min }] : [] } });
+    const P = [[d.msgs[0].html, d.msgs[1].html, ''], [d.msgs[2].html, d.msgs[3].html, 'Esse pedido aparece no seu Início, e você confirma com um toque.'],
+      [`Vocês fazem ${esc(fora)}?`, `Isso não está na minha lista. Vou confirmar com ${esc(S.staff.filter((p) => p.active).length === 1 ? firstName(b.owner_name) || 'a equipe' : 'a equipe')}, e alguém te responde por aqui.`, 'Quando ela não sabe, não inventa: chama você.']];
+    let feitas = 0;
+    const form = sheet('Veja a secretária respondendo', `<div data-passo="teste"><p>Toque numa pergunta, como se você fosse o cliente.</p>
+      <div class="gu-chat" id="guChat" aria-live="polite"><p class="vazio">A conversa aparece aqui.</p></div><p class="hint" id="guNota" hidden></p>
+      <div class="qr-chips" id="guPerg"></div>
+      <p class="hint">É uma amostra, com os seus preços e horários. No WhatsApp, cada pessoa escreve do jeito dela.</p>
+      <button type="button" class="btn ${S.biz.wa_ask ? 'ghost' : 'primary'} block" id="guNext">${S.biz.wa_ask ? 'Pronto' : 'Continuar'}</button></div>`);
+    const chips = () => { $('#guPerg', form).innerHTML = P.map((x, i) => (i === 1 && !P[0].foi ? '' : x.foi ? '' : `<button type="button" class="btn small" data-perg="${i}">${x[0]}</button>`)).join('');
+      $$('[data-perg]', form).forEach((x) => { x.onclick = () => { const p = P[Number(x.dataset.perg)], c = $('#guChat', form); p.foi = true; if (!feitas++) c.innerHTML = ''; tick();
+        c.insertAdjacentHTML('beforeend', `<p class="in">${p[0]}</p><p class="out">${p[1]}</p>`); c.lastElementChild.scrollIntoView({ block: 'nearest' }); const n = $('#guNota', form); n.hidden = !p[2]; n.textContent = p[2]; chips(); }; }); };
+    chips();
+    $('#guNext', form).onclick = () => { if (Date.now() - sheetEm < 400) return; store.set('testou.' + b.id, '1'); guiaSegue(); }; // o toque duplo no botão de antes não pula esta tela
   }
 
   /** WhatsApp ainda não ligado: o dono pede, e a equipe Entre chama. 22/12: a tela só dizia "a equipe faz com você", sem jeito de
@@ -3582,7 +3777,7 @@
     const [pend, hoje, convs, mes, sec, pago, amanha, aniv, espera] = await Promise.all([
       sb.from('bookings').select(BOOK_SEL).eq('business_id', id).eq('status', 'pending').gte('starts_at', new Date().toISOString()).order('starts_at').limit(50),
       sb.from('bookings').select(BOOK_SEL).eq('business_id', id).gte('starts_at', dayStartIso(t)).lt('starts_at', dayStartIso(addDays(t, 1))).in('status', ['pending', 'confirmed', 'done', 'noshow', 'block']).order('starts_at'),
-      sb.from('conversations').select('id, last_message_at, clients(name, phone, username)').eq('business_id', id).eq('needs_human', true).order('last_message_at', { ascending: false }).limit(20),
+      sb.from('conversations').select('id, last_message_at, paused_until, clients(name, phone, username)').eq('business_id', id).eq('needs_human', true).order('last_message_at', { ascending: false }).limit(20),
       allRows(() => sb.from('bookings').select('starts_at, ends_at, status, price_cents, paid_cents, paid_at, deposit_cents, package_id, part1_at, staff_id').eq('business_id', id).in('status', ['done', 'confirmed'])
         .gte('starts_at', dayStartIso(ym + '-01')).lt('starts_at', new Date().toISOString()).order('id')),
       // O que a secretária (WhatsApp) e o link marcaram sozinhos nos últimos 7 dias
@@ -3670,7 +3865,9 @@
       // Um aviso só no topo: o que falta para a secretária funcionar (ou, depois, o "termine de configurar").
       const fin = finishList();
       const finDone = fin.filter((x) => x[0]).length;
-      if (dono && done < list.length) {
+      const guia = guiaPassos();
+      if (guia) html += guiaHtml(guia);
+      else if (dono && done < list.length) {
         const next = list.find(([ok]) => !ok), ask = next[2] === 'whatsapp' && S.biz.wa_ask; // já pediu: agora é com a equipe
         html += `<section class="card setup-banner"><b class="sb-title">${ask ? 'Falta só conectar o WhatsApp' : 'Falta pouco para a secretária funcionar'}</b>
           <span class="sb-sub">${ask ? `Pedido enviado em ${esc(billDm(ask.at))}. A equipe Entre vai chamar você no ${esc(phoneText(S.biz.owner_whatsapp))}${WHEN[ask.when] ? ` ${WHEN[ask.when]}` : ''}.`
@@ -3716,11 +3913,11 @@
           html += `<section class="focus">${deco}
             <div class="focus-top"><span class="focus-tag">Conversa para você</span>${dots}</div>
             <button type="button" class="focus-main" data-conv="${c.id}"><b>${esc(clientLabel(c.clients))}</b>
-              <span>A secretária pediu a sua ajuda</span><strong>${esc(ago(c.last_message_at))}</strong></button>
+              <span>${c.paused_until && new Date(c.paused_until) > new Date() ? 'Escreveu e espera a sua resposta' : 'A secretária pediu a sua ajuda'}</span><strong>${esc(ago(c.last_message_at))}</strong></button>
             <div class="focus-btns"><button type="button" class="btn" data-skip="${esc(q.key)}">Depois</button>
               <button type="button" class="btn go" data-conv="${c.id}">Responder</button></div></section>`;
         }
-      } else {
+      } else if (!guia) {
         html += `<section class="card done-card">${ART.done}<span class="grow"><b>Tudo em dia</b>
           <small>${skipped ? `${skipped} ${skipped === 1 ? 'ficou' : 'ficaram'} para depois.` : 'Nada esperando você agora.'}</small>
           ${skipped ? '<button type="button" class="link-btn" data-unskip>Ver de novo</button>' : ''}</span></section>`;
@@ -3757,6 +3954,7 @@
     $('#toMine', v)?.addEventListener('click', (e) => { const b = e.currentTarget; b.disabled = true; openMine(ym).catch(fatal).finally(() => { b.disabled = false; }); });
     bindBookingRows(v);
     $$('[data-goto]', v).forEach((b) => { b.onclick = () => go('ajustes', { open: b.dataset.goto }); });
+    $$('[data-guia-ir], #guiaGo', v).forEach((b) => { b.onclick = () => guiaAbre(b.dataset.guia || b.dataset.guiaIr, b.classList.contains('ok')); });
     $('#fimLater', v)?.addEventListener('click', () => { store.set('fimcfg.' + S.biz.id, '1'); $('.fim-cfg', v)?.remove(); });
     $$('[data-conv]', v).forEach((b) => { b.onclick = () => { S.conv = b.dataset.conv; go('conversas'); }; });
     $('#toAgenda', v)?.addEventListener('click', () => go('agenda'));
@@ -4535,6 +4733,8 @@
       if (bruto && valor == null) throw new Error('Confira o valor, por exemplo 80 ou 80,50.');
       const muda = { service_id: svc.id, extra_service_ids: svc.ids.slice(1), service_label: svc.more.service_label || null, price_cents: valor, buffer_min: svc.buffer_min || 0 };
       if (b.package_id && (svc.id !== b.service_id || svc.ids.length > 1)) muda.package_id = null; // outro serviço: a sessão volta para o pacote
+      // 28/12: trocou por um mais barato que o sinal que falta pagar: o link continuava pedindo o Pix de R$ 60 por um corte de R$ 50. A mesma regra da secretária (sinalQueCabe): nunca pede mais do que o preço novo, e quem já disse que pagou fica com o valor que mandou.
+      if (valor != null && b.deposit_cents > valor && !b.paid_at && !b.deposit_claimed_at) muda.deposit_cents = valor || null;
       if (futuro) muda.ends_at = new Date(new Date(b.starts_at).getTime() + t * MIN).toISOString(); // atendimento que já passou não muda de tamanho
       const r = await sb.from('bookings').update(muda).eq('id', b.id).eq('starts_at', b.starts_at).eq('status', b.status).select('id');
       if (r.error?.code === '23P01') throw new Error('Com esse tempo, bate no próximo horário dessa pessoa. Diminua o tempo ou mude o horário.');
@@ -4821,10 +5021,10 @@
     } });
     form.day.onchange = () => { if (form.day.value >= t) openSpecial(form.day.value); };
     // Como na folga: quem já está marcado não muda sozinho. Conta quem fica fora das horas novas, ou com alguém que não vem nesse dia.
-    const marcados = bookedBetween(dia, dia).then((l) => l.filter((b) => b.status !== 'block'));
+    const marcados = bookedBetween(dia, dia).then((l) => l.filter((b) => b.status !== 'block' && partsOf(b.starts_at).date === dia));
     const fora = async () => {
       const l = await marcados, v = (k) => form.elements[k].value, quem = $$('[name=staff]:checked', form).map((x) => x.value), hora = (iso) => partsOf(iso).time;
-      const q = l.filter((b) => (quem.length && b.staff_id && !quem.includes(b.staff_id)) || ![['a', 'b'], ['c', 'd']].some(([x, y]) => v(x) && v(x) <= hora(b.starts_at) && hora(b.ends_at) <= v(y))).length, info = $('#spInfo', form);
+      const q = l.filter((b) => (quem.length && b.staff_id && !quem.includes(b.staff_id)) || ![['a', 'b'], ['c', 'd']].some(([x, y]) => v(x) && v(y) && v(x) <= hora(b.starts_at) && new Date(b.ends_at) <= localToUtc(dia, v(y) === '23:59' ? '24:00' : v(y), tz()))).length, info = $('#spInfo', form);
       info.hidden = !q; info.innerHTML = q ? `<b>${q === 1 ? '1 horário já marcado fica' : `${q} horários já marcados ficam`} fora disso</b> e não ${q === 1 ? 'muda' : 'mudam'} sozinho${q === 1 ? '' : 's'}. Veja na agenda se vai atender, mudar ou cancelar.` : '';
     };
     form.addEventListener('change', () => fora().catch(fatal)); fora().catch(fatal);
@@ -4869,7 +5069,7 @@
       el.ate.min = el.date.value;
       info.hidden = true;
       if (!el.date.value || (dias ? daysBetween(el.date.value, el.ate.value) >= MAX_BLOCK_DAYS : el.staff.value)) return; // algumas horas de uma pessoa só: o banco já recusa em cima de cliente
-      const bate = (b) => dias || (partsOf(b.starts_at).time < el.to.value && partsOf(b.ends_at).time > el.from.value);
+      const [ini, fim] = [el.from.value, el.to.value].map((h) => h && localToUtc(el.date.value, h, tz())), bate = (b) => dias || (ini && fim && new Date(b.starts_at) < fim && new Date(b.ends_at) > ini); // 28/12: só pela hora, quem sai à meia-noite (00:00) ou depois dela ficava fora da conta, aqui e no dia especial
       const q = (await bookedBetween(el.date.value, dias ? el.ate.value : el.date.value, el.staff.value || null)).filter((b) => b.status !== 'block' && bate(b)).length;
       if (n !== seq || !q) return;
       info.hidden = false; info.innerHTML = `<b>${q === 1 ? '1 horário já está marcado' : `${q} horários já estão marcados`}</b> nesse período e não ${q === 1 ? 'muda' : 'mudam'}. Veja na agenda se vai atender, mudar ou cancelar.`;
@@ -4891,7 +5091,7 @@
       const svcs = [b.service_id, ...(b.extra_service_ids || [])].filter(Boolean), quem = (svcs.length ? staffForAll(svcs) : S.staff.filter((p) => p.active).map((p) => p.id)).filter((id) => id !== staffId);
       const troca = quem.filter((id) => livre(hoje, id, s, e, buf * MIN)), dias = [];
       // Com o preço e o tempo de quem vai ficar: só se forem outros, e se o tempo couber na agenda e antes de fechar.
-      const aberto = (fim) => hoursOn(day).some((h) => T(localToUtc(day, h.opens.slice(0, 5), tz())) <= s && fim <= T(localToUtc(day, h.closes.slice(0, 5), tz())));
+      const aberto = (fim) => hoursOn(day).some((h) => T(localToUtc(day, h.opens.slice(0, 5), tz())) <= s && fim <= T(localToUtc(day, h.closes.startsWith('23:59') ? '24:00' : h.closes.slice(0, 5), tz()))); // 23:59 é meia-noite, como nas vagas
       const nova = quem.map((id) => ({ id, ...conta(b, id) })).filter((x) => x.duration_min && livre(hoje, x.id, s, s + x.duration_min * MIN, buf * MIN) && aberto(s + x.duration_min * MIN));
       for (let k = 1; k <= ABS_DIAS && dias.length < 2; k++) {
         const d = addDays(day, k), ini = T(dayStartIso(d)), fim = T(dayStartIso(addDays(d, 1)));
@@ -5147,17 +5347,15 @@
   const bdayMsg = (c) => `Feliz aniversário${c.name ? ', ' + firstName(c.name) : ''}! 🎉 Desejamos um dia incrível e um ano cheio de coisas boas. Um abraço de ${S.biz.name}!`;
   const mdOf = (d) => d.slice(5, 10);
   const isLeap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
-  /** Aniversários de hoje até daqui a `n` dias (29/02 cai em 28/02 nos anos que não são bissextos). */
+  /** Essa pessoa faz aniversário no dia `d`? 29/02 cai em 28/02 nos anos que não são bissextos. */
+  const niverEm = (c, d) => (c.birthday === '02-29' && !isLeap(Number(d.slice(0, 4))) ? '02-28' : c.birthday) === mdOf(d);
+  /** Aniversários de hoje até daqui a `n` dias. */
   function upcomingBirthdays(clients, n = 6) {
     const t = today();
     const out = [];
     for (let i = 0; i <= n; i++) {
       const d = addDays(t, i);
-      const md = mdOf(d);
-      for (const c of clients) {
-        const b = c.birthday === '02-29' && !isLeap(Number(d.slice(0, 4))) ? '02-28' : c.birthday;
-        if (b === md) out.push({ c, d, i });
-      }
+      for (const c of clients) if (niverEm(c, d)) out.push({ c, d, i });
     }
     return out;
   }
@@ -5165,13 +5363,31 @@
   // ------------------------------------------------------------------ Conversas
   VIEWS.conversas = async (opts = {}) => (S.conv ? viewThread(opts) : viewConvList(opts));
 
-  /** Foto, áudio e figurinha ficam no WhatsApp; aqui aparece só o que é. O banco guarda "[audio]" (da pessoa) ou "[áudio]" (do celular do dono), e o app mostrava assim mesmo (24/12). */
+  /** Áudio e figurinha ficam no WhatsApp; aqui aparece só o que é. A foto abre com um toque (ligaFotos, 28/12). O banco guarda "[audio]" (da pessoa) ou "[áudio]" (do celular do dono), e o app mostrava assim mesmo (24/12). */
   const MIDIA = { foto: '📷 Foto', image: '📷 Foto', audio: '🎤 Áudio', 'áudio': '🎤 Áudio', video: '🎬 Vídeo', 'vídeo': '🎬 Vídeo', document: '📎 Arquivo', arquivo: '📎 Arquivo', sticker: '😀 Figurinha', figurinha: '😀 Figurinha',
     location: '📍 Localização', 'localização': '📍 Localização', contacts: '👤 Contato', contato: '👤 Contato' };
   const semColchete = (body) => String(body ?? '').replace(/^\[([^\]]+)\]/, (tudo, t) => (typeof MIDIA[t] === 'string' ? MIDIA[t] : tudo));
   function msgBody(body) {
     const s = String(body ?? ''), v = semColchete(s), fim = s.indexOf(']') + 1;
     return v === s ? esc(s) : `<span class="msg-photo">${v.slice(0, v.length - s.length + fim)}</span>${esc(s.slice(fim))}`;
+  }
+  /** 28/12: a foto que a pessoa mandou, buscada no WhatsApp quando o dono toca. Fica só na memória da tela aberta: nada é guardado. */
+  const FOTOS = new Map();
+  const fotoHtml = (m) => (FOTOS.has(m.id) ? `<button type="button" class="msg-foto" data-abre="${esc(m.id)}" aria-label="Ver a foto maior"><img src="${FOTOS.get(m.id)}" alt="Foto que a pessoa mandou"></button>`
+    : `<button type="button" class="btn small ghost" data-foto="${esc(m.id)}">📷 Ver foto</button>`);
+  /** O balão: com foto, o botão (ou a imagem) no lugar da etiqueta, e a legenda embaixo. */
+  const msgHtml = (m) => { if (!m.media_id || m.author !== 'client') return `<p>${msgBody(m.body)}</p>`; const leg = String(m.body ?? '').replace(/^\[[^\]]*\]\s*/, ''); return fotoHtml(m) + (leg ? `<p>${esc(leg)}</p>` : ''); };
+  function ligaFotos(el) {
+    $$('[data-abre]', el).forEach((b) => { b.onclick = () => { sheet('Foto', `<img class="foto-grande" src="${FOTOS.get(b.dataset.abre)}" alt="Foto que a pessoa mandou">`); }; });
+    $$('[data-foto]', el).forEach((b) => { b.onclick = () => busy(b, async () => {
+      const id = b.dataset.foto, { data, error } = await sb.functions.invoke('enviar', { body: { foto: id } });
+      if (error || !data?.dados) { let msg = 'Não consegui abrir a foto agora. Tente de novo.'; try { msg = (await error.context.json()).erro || msg; } catch { /* sem detalhe */ } throw new Error(msg); }
+      if (!/^image\/(jpeg|png|webp)$/.test(data.tipo)) throw new Error('Este tipo de foto não abre por aqui.');
+      const bin = atob(data.dados), by = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+      FOTOS.set(id, URL.createObjectURL(new Blob([by], { type: data.tipo })));
+      const caixa = b.parentElement; if (!caixa) return; // a conversa foi redesenhada enquanto a foto vinha
+      b.outerHTML = fotoHtml({ id }); ligaFotos(caixa);
+    }); });
   }
   async function viewConvList(opts = {}) {
     const id = S.biz.id;
@@ -5266,7 +5482,7 @@
   async function viewThread(opts = {}) {
     const [cv, ms] = await Promise.all([
       sb.from('conversations').select('id, client_id, needs_human, paused_until, bot_off, clients(name, phone, username)').eq('id', S.conv).single(),
-      sb.from('messages').select('id, author, body, created_at, send_error').eq('conversation_id', S.conv).order('created_at', { ascending: false }).limit(200),
+      sb.from('messages').select('id, author, body, media_id, created_at, send_error').eq('conversation_id', S.conv).order('created_at', { ascending: false }).limit(200),
     ]);
     const c = must(cv);
     const msgs = must(ms).reverse();
@@ -5280,7 +5496,7 @@
       const p = partsOf(m.created_at);
       const sep = p.date !== lastDay ? `<div class="day-sep">${esc(relDay(p.date))}</div>` : '';
       lastDay = p.date;
-      return `${sep}<div class="msg ${m.author}">${label[m.author] ? `<small class="who">${label[m.author]}</small>` : ''}<p>${msgBody(m.body)}</p>
+      return `${sep}<div class="msg ${m.author}">${label[m.author] ? `<small class="who">${label[m.author]}</small>` : ''}${msgHtml(m)}
         <small class="at">${p.time}${m.send_error ? ' · <b class="err">não entregue</b>' : ''}</small>${m.send_error ? `<small class="err">${esc(sendErrorText(m.send_error))}</small>` : ''}</div>`;
     }).join('');
 
@@ -5293,7 +5509,7 @@
         <span class="grow"><b>${esc(clientLabel(c.clients))}</b><small>${phone ? `<a href="${waLink(phone)}" target="_blank" rel="noopener">${esc(phoneText(phone))}</a>` : ''}</small></span>
       </div>
       <div class="thread-tools">
-        ${c.needs_human ? '<div class="banner warn">A secretária pediu sua ajuda nesta conversa. <button type="button" class="btn small" id="resolve">Resolvido</button></div>' : ''}
+        ${c.needs_human ? `<div class="banner warn">${paused && !c.bot_off ? 'Esta pessoa escreveu e espera a sua resposta.' : 'A secretária pediu sua ajuda nesta conversa.'} <button type="button" class="btn small" id="resolve">Resolvido</button></div>` : ''}
         ${c.bot_off ? '<div class="banner">A secretária não responde esta pessoa. <button type="button" class="btn small" id="botOn">Voltar a responder</button></div>'
           : paused ? `<div class="banner">Secretária em silêncio aqui até ${esc(whenLabel(c.paused_until))}. <button type="button" class="btn small" id="resume">Devolver para a secretária</button></div>`
           : '<button type="button" class="btn small ghost" id="pause">Assumir esta conversa (secretária fica quieta 12 h)</button>'}
@@ -5316,6 +5532,7 @@
     $('#botOn')?.addEventListener('click', (e) => busy(e.target, () => upd({ bot_off: false, paused_until: null }, 'A secretária voltou a responder esta pessoa.')));
     $('#pause')?.addEventListener('click', (e) => busy(e.target, () => upd({ paused_until: new Date(Date.now() + 12 * 3600e3).toISOString() }, 'Você assumiu. A secretária fica quieta por 12 h.')));
     $('#quick').onclick = () => openQuick(c.clients?.name);
+    ligaFotos($('#thread'));
     const ta = $('#composer textarea');
     ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 160) + 'px'; };
     $('#composer').onsubmit = async (e) => {
@@ -5438,7 +5655,7 @@
       ${!q && twins.length ? `<button type="button" class="card twin" id="twins"><b>${esc(clientLabel(twins[0][0]))} parece ter duas fichas</b><small>Toque para conferir e juntar.</small></button>` : ''}
       ${shown.length ? `<div class="card list flush">${shown.slice(0, 300).map((c) => {
         const x = info.get(c.id);
-        const sub2 = [c.birthday && c.birthday === mdOf(t) ? 'aniversário hoje 🎂' : '', x.next ? 'próxima ' + whenLabel(x.next.starts_at) : x.last ? 'última ' + relDay(partsOf(x.last.starts_at).date) : 'sem visitas ainda', x.noshow ? `${x.noshow} falta${x.noshow > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+        const sub2 = [niverEm(c, t) ? 'aniversário hoje 🎂' : '', x.next ? 'próxima ' + whenLabel(x.next.starts_at) : x.last ? 'última ' + relDay(partsOf(x.last.starts_at).date) : 'sem visitas ainda', x.noshow ? `${x.noshow} falta${x.noshow > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
         return `<button type="button" class="row" data-client="${c.id}"><span class="avatar">${esc(initials(clientLabel(c)))}</span>
           <span class="grow"><b>${esc(clientLabel(c))}</b><small>${esc(sub2)}</small></span><b class="go">›</b></button>`;
       }).join('')}</div>${shown.length > 300 ? '<p class="hint">Aqui aparecem as 300 primeiras. Para achar as outras, use a busca.</p>' : ''}` : `<div class="empty">${clients.length ? 'Ninguém encontrado.' : 'As pessoas aparecem aqui sozinhas quando mandam mensagem ou são marcadas.'}</div>`}
@@ -6227,12 +6444,14 @@
     const PLANS = { start: ['Start', 150], pro: ['Pro', 600], max: ['Max', 1000] };
     let usageHtml = '';
     if (PLANS[b.plan]) {
-      const m0 = ymOf(today()) + '-01'; // 27/12: o mês do negócio, como na conta da secretária, e não o do relógio do aparelho
+      // 27/12: o mês do negócio, como na conta da secretária, e não o do relógio do aparelho. 28/12: quem já assina não gasta no mês pago as conversas do teste grátis (conversas-do-teste.sql).
+      const hj = today(), fimTeste = b.trial_ends_at && !['trial', 'free', undefined, null, ''].includes(b.billing_status) ? localParts(new Date(b.trial_ends_at), tz()).date : '', noTeste = fimTeste > hj;
+      const mes = ymOf(hj) + '-01', m0 = !noTeste && fimTeste > mes ? fimTeste : mes;
       const { count, error } = await sb.from('conversation_days').select('day', { count: 'exact', head: true }).eq('business_id', b.id).gte('day', m0);
       if (!error && count != null) {
-        const [pName, lim] = PLANS[b.plan], pct = Math.min(100, Math.round((count / lim) * 100));
+        const [pName, doPlano] = PLANS[b.plan], lim = noTeste ? Math.max(doPlano, 1000) : doPlano, pct = Math.min(100, Math.round((count / lim) * 100));
         const tone = count >= lim ? 'full' : pct >= 80 ? 'near' : '';
-        usageHtml = `<div class="use-card ${tone}"><div class="use-top"><b>${billState(b).stage === 'free' ? `Plano ${esc(pName)}` : 'Conversas'}</b><small class="tnum">${count} de ${lim} conversas este mês</small></div>
+        usageHtml = `<div class="use-card ${tone}"><div class="use-top"><b>${billState(b).stage === 'free' ? `Plano ${esc(pName)}` : 'Conversas'}</b><small class="tnum">${count} de ${lim} conversas ${m0 > mes ? 'desde o fim do teste' : 'este mês'}</small></div>
           <div class="use-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${lim}" aria-valuenow="${count}" aria-label="Conversas usadas este mês"><i style="width:${pct}%"></i></div>
           ${tone === 'full' ? `<p>Chegou ao limite do plano. A secretária atende só mais um pouco e depois deixa as conversas novas para você. Para aumentar, ${b.plan === 'max' || billState(b).stage === 'free' ? 'fale com o Entre' : 'troque de plano aqui em cima'}.</p>` : tone === 'near' ? '<p>Está perto do limite do plano deste mês.</p>' : ''}</div>`;
       }
@@ -6716,12 +6935,13 @@
         <label>Preço (R$)<input name="price" inputmode="decimal" value="${esc(price)}" placeholder="vazio = sob consulta"></label>
         <label>Duração (min)<input name="duration" type="number" min="5" max="600" step="5" value="${s.duration_min}" required></label>
       </div>
+      <label class="switch"><input type="checkbox" name="varia" ${String(s.notes || '').includes(NOTA_VARIA) ? 'checked' : ''}><span>O preço varia (a secretária diz “a partir de”)</span></label>
       <label>Intervalo depois (min)<input name="buffer" type="number" inputmode="numeric" min="0" max="120" step="1" value="${s.buffer_min || 0}"></label>
       <p class="hint">Para limpar, arrumar ou descansar. O cliente não vê: a secretária e o link só não oferecem o horário logo em seguida.</p>
       ${S.services.length > 1 ? '<label class="switch"><input type="checkbox" name="bufAll"><span>Usar esse intervalo em todos os serviços</span></label>' : ''}
       <label>Retorno sugerido (dias)<input name="return_days" type="number" min="1" max="365" value="${s.return_days ?? ''}" placeholder="Ex.: 21 para unha"></label>
       <p class="hint">Usado em Clientes › "Chamar de volta".</p>
-      <label>Observações para a secretária<textarea name="notes" rows="2" maxlength="500" placeholder="Ex.: inclui esmaltação; trazer cabelo lavado">${esc(s.notes)}</textarea></label>
+      <label>Observações para a secretária<textarea name="notes" rows="2" maxlength="440" placeholder="Ex.: inclui esmaltação; trazer cabelo lavado">${esc(semNota(s.notes))}</textarea></label>
       <fieldset><legend>Quem faz</legend>${S.staff.filter((p) => p.active || linked.includes(p.id)).map((p) => `<label class="switch"><input type="checkbox" name="staff" value="${p.id}" ${linked.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('') || '<p class="muted">Cadastre quem atende em "Quem atende".</p>'}</fieldset>
       ${S.staff.filter((p) => p.active).length > 1 || S.staff.some((p) => p.active && meus.some((l) => l.staff_id === p.id)) ? `<details class="own" ${meus.length ? 'open' : ''}><summary>Preço ou tempo diferente por pessoa</summary>
         <p class="hint">Deixe vazio para usar o preço e o tempo do serviço.</p>
@@ -6734,7 +6954,7 @@
       const buf = parseInt(f.get('buffer') || '0', 10);
       if (!(buf >= 0 && buf <= 120)) throw new Error('Intervalo de 0 a 120 minutos.');
       const ret = parseInt(f.get('return_days'), 10);
-      const row = { name: String(f.get('name')).trim(), price_cents: cents, duration_min: dur, buffer_min: buf, return_days: ret > 0 ? ret : null, notes: String(f.get('notes') || '').trim(), active: !!f.get('active') };
+      const row = { name: String(f.get('name')).trim(), price_cents: cents, duration_min: dur, buffer_min: buf, return_days: ret > 0 ? ret : null, notes: cents != null && (f.get('varia') || menorDe(f.get('price')) != null) ? comNota(f.get('notes')) : semNota(f.get('notes')), active: !!f.get('active') };
       const staffIds = f.getAll('staff').map(String);
       const own = staffIds.map((sid) => {
         // Sem o campo na tela (de férias, ou era a única ativa), o preço e o tempo dela ficam como estão. Antes, salvar qualquer coisa no serviço apagava os dois.
