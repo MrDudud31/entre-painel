@@ -29,11 +29,16 @@
 .recado{position:absolute;left:0;top:0;width:max-content;opacity:0;transform:none;transition:transform .46s cubic-bezier(.5,0,.85,.4),opacity .14s .36s;will-change:transform}li:is([data-f="1"],[data-f="2"]) .recado{opacity:1;transform:translate(var(--x),var(--y)) rotate(var(--r));transition:none}
 .solto{display:block;position:relative;animation:boia 2.8s ease-in-out infinite alternate}li:nth-child(even) .solto{animation-duration:3.5s;animation-direction:alternate-reverse}.parada .solto{animation-play-state:paused}@keyframes boia{from{transform:translateY(-6px) rotate(-1.4deg)}to{transform:translateY(7px) rotate(1.6deg)}}
 .pergunta,.resposta{display:block;padding:8px 16px 10px;border-radius:5px 20px 20px;background:#fff;color:#143b2e;font-size:17px;font-weight:600;line-height:1.25;white-space:nowrap;box-shadow:0 16px 30px -12px #000a;transition:opacity .3s}.solto b{display:block;font-size:13px;color:#8f3f0b}
-li:is([data-f="1"],[data-f="2"]) .vaga{color:transparent}.pergunta,.resposta{backface-visibility:hidden;transition:transform .2s ease-in}.resposta{position:absolute;left:0;top:0;min-width:100%;border-radius:20px 5px 20px 20px;background:#f8b884;transform:perspective(500px) rotateX(-92deg)}.resposta b{color:#143b2e}li:not([data-f="0"],[data-f="1"]) .pergunta{transform:perspective(500px) rotateX(92deg)}li:not([data-f="0"],[data-f="1"]) .resposta{transform:none;transition:transform .42s .18s cubic-bezier(.2,1.7,.4,1)}
+/* A mensagem vira e mostra a resposta. A que não é a vez fica escondida de verdade: deitada, ela podia aparecer como um risco em cima do texto */
+li:is([data-f="1"],[data-f="2"]) .vaga{color:transparent}.pergunta,.resposta{backface-visibility:hidden;transition:transform .2s ease-in}.resposta{position:absolute;left:0;top:0;min-width:100%;border-radius:20px 5px 20px 20px;background:#f8b884;transform:perspective(500px) rotateX(-92deg);visibility:hidden;transition:transform .2s ease-in,visibility 0s .2s}.resposta b{color:#143b2e}li:not([data-f="0"],[data-f="1"]) .pergunta{transform:perspective(500px) rotateX(92deg);visibility:hidden;transition:transform .2s ease-in,visibility 0s .2s}li:not([data-f="0"],[data-f="1"]) .resposta{transform:none;visibility:visible;transition:transform .42s .18s cubic-bezier(.2,1.7,.4,1),visibility 0s .18s}
 .dor.pino.agendado .noturna{container-type:inline-size}@container (max-width:315px){.noturna .marcado{font-size:14.5px;padding-inline:10px;gap:6px}.noturna .estado{font-size:0}.noturna li[data-f="4"] .estado:before{content:"✓";font-size:17px}}
 .faisca{position:absolute;left:0;top:0;width:9px;height:9px;border-radius:50%;background:#ffd9b5;pointer-events:none}
 .dor.pino.agendado.noite .noturna{background:#0d2a20;box-shadow:0 0 0 1px #ffffff1f,0 0 80px -30px #f8b88466}.dor.noite .vaga{border-color:#ffffff3d}
 @media(max-width:1240px){.dor.pino.agendado .dorGrade>div:last-child{column-gap:16px}.dor.pino.agendado .partes b{font-size:16.5px}.pergunta,.resposta{font-size:15px;padding-inline:13px}.recado{margin-left:calc(var(--x)*-.55)}.estado{font-size:12.5px}.marcado{font-size:15px;padding-inline:11px}}
+
+/* iPad em pé: a coluna é estreita, e a mensagem saía cortada na direita */
+@media(max-width:1110px){.recado{margin-left:calc(var(--x)*-.55 - 10px)}}
+@media(max-width:1110px) and (min-height:900px){.recado{margin-left:calc(var(--x)*-.55 - 44px)}}
 
 @media(max-height:760px){.dor.pino.agendado .noturna{margin-top:12px;padding:12px 14px 14px}.dor.pino.agendado .noturna>p{font-size:14px;margin-block:0 8px}.noturna>p b{font-size:18px}.noturna li{height:46px}.noturna ul{gap:6px}.pergunta,.resposta{padding-block:5px 6px;font-size:15.5px}.solto b{font-size:12px}.dor.pino.agendado .partes{margin-top:12px}.dor.pino.agendado .partes button{padding-block:9px;min-height:54px}.dor.pino.agendado .partes button:before{top:9px}.dor.pino.agendado .partes b{font-size:16.5px}.dor.pino.agendado .partes .agora,.dor.pino.agendado .partes:not(:has(.agora)) li:first-child button{font-size:14.5px}}
 @media(max-height:760px){.dor.pino h2{font-size:40px}.dor.pino .dorGrade p{font-size:16px;margin-top:8px}.dor.pino .partes{margin-top:12px}.dor.pino .partes button{padding-block:7px}.dor.pino{--alto:calc(100vh - 116px)}}
@@ -44,6 +49,12 @@ li:is([data-f="1"],[data-f="2"]) .vaga{color:transparent}.pergunta,.resposta{bac
 
 /* 5. Max caindo do céu */
 .letra{display:inline-block;transform-origin:50% 100%}.com-impacto.anima .max.on h3,.com-impacto.anima .max.on .maxFone{animation:none}.com-impacto .max{position:relative}
+/* A faixa preta do Max vai de ponta a ponta. Pintada com sombra e recorte (site.css), o motor do Safari pode cortar na largura do texto: aqui o bloco tem a largura da tela, com 20px de folga para quando treme */
+@media(min-width:761px){.max{box-shadow:none;clip-path:none;margin-inline:calc(50% - 50vw);padding-inline:calc(50vw - 50%);overflow:clip;border-image:conic-gradient(var(--preto) 0 0) fill 0/0/0 20px}}
+/* Tablet: os celulares ficam embaixo dos passos, e o personagem senta entre eles. Sem este espaço ele tapava "vê os dois" */
+@media(min-width:761px) and (max-width:1080px){.mesa{gap:78px}}
+/* As faíscas voam para fora da tela: sem isto a página balança para o lado enquanto elas voam */
+main{overflow-x:clip}
 .fagulha{position:absolute;left:0;top:0;width:13px;height:13px;border-radius:3px;background:#f8b63f;z-index:3;pointer-events:none}.fagulha:nth-of-type(3n){background:#fff;border-radius:50%}.fagulha:nth-of-type(4n){background:#ee7b30}
 
 .com-impacto .janela{display:contents}.com-impacto.anima .max:not(.on) .maxFone{opacity:0}.choque{position:absolute;left:-35px;top:-35px;width:70px;height:70px;border-radius:50%;border:5px solid #f8b63f;z-index:2;pointer-events:none}
@@ -53,7 +64,8 @@ li:is([data-f="1"],[data-f="2"]) .vaga{color:transparent}.pergunta,.resposta{bac
 }
 
 /* 6. Personagem solto */
-.mascote{position:fixed;left:0;top:0;z-index:6;width:210px;height:160px;margin:-80px 0 0 -105px;pointer-events:none;will-change:transform;visibility:hidden}
+/* z-index menor que o do menu (5): ao rolar ele passa por trás, sem tapar "Dúvidas" */
+.mascote{position:fixed;left:0;top:0;z-index:4;width:210px;height:160px;margin:-80px 0 0 -105px;pointer-events:none;will-change:transform;visibility:hidden}
 .mascote .corpo{position:absolute;inset:0;animation:flutua 2.6s ease-in-out infinite alternate}.mascote img{position:absolute;inset:0;width:100%;height:100%;opacity:0;filter:drop-shadow(0 14px 14px #0005)}
 .corpo[data-cara=sorri] .sorri,.corpo[data-cara=pisca] .pisca,.corpo[data-cara=feliz] .feliz{opacity:1}
 @keyframes flutua{from{transform:translateY(5px) rotate(-2.5deg)}to{transform:translateY(-7px) rotate(3deg)}}

@@ -34,7 +34,7 @@ svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-linecap:round;st
 .vazio{box-shadow:inset 0 0 0 1.5px currentColor}.vazio:hover{background:#ffffff1f}
 .btn:disabled{opacity:.6;cursor:progress}
 /* Partes de baixo: o navegador só monta quando precisa (o pagina.js libera o resto com o aparelho livre) */
-.comparar,.como,.quiz,.duvidas,.end,footer{content-visibility:auto;contain-intrinsic-size:auto 940px}.planos{content-visibility:auto;contain-intrinsic-size:auto 2500px}.quiz,.end{contain-intrinsic-size:auto 540px}footer{contain-intrinsic-size:auto 110px}
+.comparar,.como,.quiz,.duvidas,.end,footer{content-visibility:auto;contain-intrinsic-size:auto 940px}.planos{content-visibility:auto;contain-intrinsic-size:auto 2500px}.quiz,.end{contain-intrinsic-size:auto 540px}footer{contain-intrinsic-size:auto 230px}
 
 /* Barra */
 header{position:sticky;top:0;z-index:5;background:var(--papel);border-bottom:1px solid var(--linha)}
@@ -260,7 +260,7 @@ details p{color:var(--suave);padding:0 34px 22px 0;max-width:62ch}
 .end{padding:96px 0;position:relative;isolation:isolate;overflow:hidden}.end:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(168deg,#19654a 20%,#217655)}
 .end .wrap{display:grid;grid-template-columns:7fr 5fr;gap:7%;align-items:center}.end p:not(.numero){color:var(--suave);margin-top:12px}.end .btn{margin-top:26px}.end .fine{font-size:15px}
 .antes{border-left:1px solid var(--linha);padding-left:44px}.antes .btn{margin-top:20px}
-footer{padding:30px 0}footer .wrap{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;font-size:16px}
+footer{padding:30px 0}.ramos{flex-basis:100%;border-top:1px solid var(--linha);margin-top:14px;padding-top:14px}.ramos p{color:var(--suave)}.ramos .row{gap:0 28px}footer .wrap{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;font-size:16px}
 
 /* Cadastro */
 dialog{overscroll-behavior:contain;width:min(94%,500px);max-height:92dvh;border:0;border-radius:24px;padding:32px;background:var(--papel);color:var(--tinta)}dialog::backdrop{background:#0d3a2b99}dialog .login{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}

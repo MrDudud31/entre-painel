@@ -173,7 +173,7 @@ form.onsubmit=async e=>{
  send.disabled=true;result.textContent='Criando sua conta…';
  try{
   if(!window.ENTRE_CONFIG)await loadScript('/config.js');
-  if(!window.supabase)await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js');
+  if(!window.supabase)await loadScript('/pecas/supabase-2.49.4.js');
   const {url,key}=window.ENTRE_CONFIG;
   client??=window.supabase.createClient(url,key);
   const email=f.email.value.trim();

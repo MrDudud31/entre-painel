@@ -404,7 +404,8 @@
         <label class="switch ag2-optin"><input type="checkbox" name="outra" ${S.outra ? 'checked' : ''}><span>É para outra pessoa (filho, mãe…)</span></label>
         <label id="paraBox" ${S.outra ? '' : 'hidden'}>Nome de quem vem<input name="para" autocomplete="off" maxlength="80" value="${esc(S.para)}"></label>
         <label>Alguma observação? <span class="muted small">(opcional)</span><input name="obs" maxlength="200" value="${esc(S.obs)}"></label>
-        ${zap ? `<label class="switch ag2-optin"><input type="checkbox" name="avisos" ${S.avisos ? 'checked' : ''}><span>Quero receber a confirmação e o lembrete pelo WhatsApp. <a href="privacidade.html" target="_blank" rel="noopener">Privacidade</a></span></label>`
+        ${zap ? `<label class="switch ag2-optin"><input type="checkbox" name="avisos" ${S.avisos ? 'checked' : ''}><span>Quero receber a confirmação e o lembrete pelo WhatsApp. <a href="privacidade.html" target="_blank" rel="noopener">Privacidade</a></span></label>
+        <p class="muted small">Já pediu PARAR? Escreva VOLTAR no WhatsApp.</p>`
           : '<p class="ag2-fine"><a href="privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>'}
         <label class="ag-hp" aria-hidden="true">Não preencha<input name="empresa_url" tabindex="-1" autocomplete="off"></label>
       </form>`,
@@ -422,6 +423,7 @@
         <label>Seu nome<input name="nome" autocomplete="name" maxlength="80" required value="${esc(S.nome)}"></label>
         <label>Seu WhatsApp (com DDD)<input name="tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required placeholder="(11) 91234-5678" value="${esc(S.tel)}"></label>
         <label class="switch ag2-optin"><input type="checkbox" name="avisos" ${S.avisos ? 'checked' : ''}><span>Quero receber o aviso pelo WhatsApp quando vagar. <a href="privacidade.html" target="_blank" rel="noopener">Privacidade</a></span></label>
+        <p class="muted small">Já pediu PARAR? Escreva VOLTAR no WhatsApp.</p>
         <label class="ag-hp" aria-hidden="true">Não preencha<input name="empresa_url" tabindex="-1" autocomplete="off"></label>
       </form>`,
     '<button type="submit" form="waitForm" class="ag2-go">Entrar na lista de espera</button>');

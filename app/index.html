@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="robots" content="noindex">
   <title>Entre</title>
   <!-- 21/12/2026: o app mora em /app/. Os arquivos (app.js, config.js, style.css, sw.js, ícones) continuam na raiz, em um lugar só. -->
   <meta name="theme-color" content="#1F7A57">
@@ -16,9 +17,8 @@
   <!-- Aplica o estilo escolhido antes de desenhar a tela (sem "piscar" no estilo padrão) -->
   <!-- 25/11: um visual só do Entre no painel (os estilos por ramo ficam só na prévia do primeiro acesso) -->
   <script>(function () { var d = document.documentElement, m = 'auto'; try { m = localStorage.getItem('entre.painel.mode') || 'auto'; } catch (e) {} var dark = m === 'dark' || (m !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); d.dataset.mode = dark ? 'dark' : 'light'; })();</script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..600&family=DM+Sans:opsz,wght@9..40,400..700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preload" href="/pecas/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/pecas/letras-app.css?v=20261227a">
   <link rel="stylesheet" href="/style.css?v=20261225u">
 </head>
 <body>
@@ -62,8 +62,8 @@
   <dialog id="sheet"></dialog>
   <div id="toast" class="toast" role="status"></div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+  <script src="/pecas/supabase-2.49.4.js"></script>
   <script src="/config.js?v=20261221a"></script>
-  <script src="/app.js?v=20261225u"></script>
+  <script src="/app.js?v=20261227a"></script>
 </body>
 </html>

@@ -35,54 +35,55 @@
     done: ['Atendido', 'ok2'], noshow: ['Faltou', 'bad'], block: ['Bloqueado', 'muted'],
   };
   // Modelos por tipo de negócio. Os serviços entram DESATIVADOS e sem preço: a dona completa e ativa.
+  // health = o negócio NASCE com a trava de saúde ligada (27/12: também estética, academia, spa e "outro"). Só vale no cadastro; depois manda a chave em Ajustes.
   const KINDS = {
     salao: { label: 'Salão de beleza', services: [['Corte feminino', 60, 45], ['Escova', 45, null], ['Hidratação', 60, 30], ['Coloração', 120, 40]] },
     manicure: { label: 'Manicure / nail designer', services: [['Mão', 45, 14], ['Pé', 45, 21], ['Pé e mão', 90, 14], ['Alongamento em gel', 120, 21], ['Manutenção de alongamento', 90, 21]] },
     barbearia: { label: 'Barbearia', services: [['Corte', 30, 21], ['Barba', 30, 14], ['Corte + barba', 60, 21]] },
-    estetica: { label: 'Estética, sobrancelhas e cílios', services: [['Design de sobrancelhas', 30, 20], ['Extensão de cílios', 120, 21], ['Limpeza de pele', 60, 30]] },
+    estetica: { label: 'Estética, sobrancelhas e cílios', health: true, services: [['Design de sobrancelhas', 30, 20], ['Extensão de cílios', 120, 21], ['Limpeza de pele', 60, 30]] },
     clinica: { label: 'Clínica / consultório (saúde)', health: true, services: [['Consulta', 50, null], ['Retorno', 30, null]] },
     dentista: { label: 'Dentista', health: true, services: [['Avaliação', 30, null], ['Limpeza', 45, 180], ['Restauração', 60, null], ['Clareamento', 60, null]] },
     pet: { label: 'Pet shop / veterinário', health: true, services: [['Banho', 60, 15], ['Banho e tosa', 90, 30], ['Consulta veterinária', 30, null], ['Vacina', 20, null]] },
-    academia: { label: 'Academia, pilates ou personal', services: [['Aula experimental', 60, null], ['Avaliação física', 45, 90], ['Aula de pilates', 50, 7], ['Treino com personal', 60, 7]] },
-    spa: { label: 'Spa e massagem', services: [['Massagem relaxante', 60, 30], ['Drenagem linfática', 60, 7], ['Day spa', 180, null]] },
+    academia: { label: 'Academia, pilates ou personal', health: true, services: [['Aula experimental', 60, null], ['Avaliação física', 45, 90], ['Aula de pilates', 50, 7], ['Treino com personal', 60, 7]] },
+    spa: { label: 'Spa e massagem', health: true, services: [['Massagem relaxante', 60, 30], ['Drenagem linfática', 60, 7], ['Day spa', 180, null]] },
     tatuagem: { label: 'Estúdio de tatuagem', services: [['Orçamento', 30, null], ['Sessão de tatuagem', 180, null], ['Retoque', 60, null], ['Piercing', 30, null]] },
     terapia: { label: 'Psicologia / terapia', health: true, services: [['Primeira sessão', 50, null], ['Sessão', 50, 7]] },
-    outro: { label: 'Outro tipo de negócio', services: [['Atendimento', 60, null]] },
+    outro: { label: 'Outro tipo de negócio', health: true, services: [['Atendimento', 60, null]] },
   };
   // Tema desenhado de cada ramo (fundo com ícones do ramo). Vem escolhido no primeiro acesso; dá para trocar em Ajustes.
   const KIND_THEME = { salao: 'salao', manicure: 'unhas', barbearia: 'navalha', estetica: 'olhar', clinica: 'consultorio', dentista: 'sorriso', pet: 'pet', academia: 'movimento', spa: 'pele', tatuagem: 'tattoo', terapia: 'terapia' };
 
   // ------------------------------------------------------------------ aparência (estilos que a dona escolhe)
-  // As cores de cada estilo ficam no style.css (html[data-style]); aqui só nome, fontes e as cores da miniatura.
-  const GF = 'https://fonts.googleapis.com/css2?display=swap&family=';
+  // As cores de cada estilo ficam no style.css (html[data-style]); aqui só nome, letra do título e as cores da miniatura.
   const STYLES = {
-    entre: { nome: 'Entre', desc: 'Verde-floresta e cobre. O oficial.', fonts: 'Fraunces:opsz,wght@9..144,400..600&family=DM+Sans:opsz,wght@9..40,400..700', disp: '"Fraunces", serif', bg: '#F6F7F3', ink: '#163A32', sw: ['#163A32', '#E0A36B', '#E8EFE6'], theme: '#163A32' },
-    spa: { nome: 'Spa', desc: 'Areia, creme e grafite.', fonts: 'Cormorant+Garamond:wght@500;600&family=Jost:wght@400;500;600', disp: '"Cormorant Garamond", serif', bg: '#EFE9E1', ink: '#2E2A26', sw: ['#2E2A26', '#8C7460', '#E2D3C2'], theme: '#EFE9E1' },
-    marmore: { nome: 'Mármore', desc: 'Branco, veios e dourado.', fonts: 'Bodoni+Moda:opsz,wght@6..96,500&family=Manrope:wght@400;500;600;700', disp: '"Bodoni Moda", serif', bg: '#F7F6F3', ink: '#1E1E1E', sw: ['#1E1E1E', '#A8844C', '#E2D4B6'], theme: '#F7F6F3' },
-    nude: { nome: 'Nude', desc: 'Rosa queimado e champanhe.', fonts: 'Gilda+Display&family=Nunito+Sans:wght@400;600;700', disp: '"Gilda Display", serif', bg: '#F4E6DC', ink: '#4A2E2B', sw: ['#A4544E', '#E9C9A0', '#F1DDD2'], theme: '#F4E6DC' },
-    botanico: { nome: 'Botânico', desc: 'Sálvia, creme e folhas.', fonts: 'Marcellus&family=Karla:wght@400;600;700', disp: '"Marcellus", serif', bg: '#E7ECE2', ink: '#243326', sw: ['#4E6B4A', '#A9C79C', '#DFE7D8'], theme: '#E7ECE2' },
-    editorial: { nome: 'Editorial', desc: 'Preto e off-white, cara de revista.', fonts: 'Instrument+Serif&family=Inter+Tight:wght@400;500;600;700', disp: '"Instrument Serif", serif', bg: '#F2F0EB', ink: '#111111', sw: ['#111111', '#2433C7', '#E4E1DA'], theme: '#F2F0EB' },
-    barbearia: { nome: 'Barbearia', desc: 'Verde-garrafa, couro e creme.', fonts: 'Oswald:wght@500;600&family=Work+Sans:wght@400;500;600', disp: '"Oswald", sans-serif', bg: '#EFE6D8', ink: '#1F3B2D', sw: ['#1F3B2D', '#8B5A3C', '#E7DAC6'], theme: '#EFE6D8' },
+    entre: { nome: 'Entre', desc: 'Verde-floresta e cobre. O oficial.', disp: '"Fraunces", serif', bg: '#F6F7F3', ink: '#163A32', sw: ['#163A32', '#E0A36B', '#E8EFE6'], theme: '#163A32' },
+    spa: { nome: 'Spa', desc: 'Areia, creme e grafite.', disp: '"Cormorant Garamond", serif', bg: '#EFE9E1', ink: '#2E2A26', sw: ['#2E2A26', '#8C7460', '#E2D3C2'], theme: '#EFE9E1' },
+    marmore: { nome: 'Mármore', desc: 'Branco, veios e dourado.', disp: '"Bodoni Moda", serif', bg: '#F7F6F3', ink: '#1E1E1E', sw: ['#1E1E1E', '#A8844C', '#E2D4B6'], theme: '#F7F6F3' },
+    nude: { nome: 'Nude', desc: 'Rosa queimado e champanhe.', disp: '"Gilda Display", serif', bg: '#F4E6DC', ink: '#4A2E2B', sw: ['#A4544E', '#E9C9A0', '#F1DDD2'], theme: '#F4E6DC' },
+    botanico: { nome: 'Botânico', desc: 'Sálvia, creme e folhas.', disp: '"Marcellus", serif', bg: '#E7ECE2', ink: '#243326', sw: ['#4E6B4A', '#A9C79C', '#DFE7D8'], theme: '#E7ECE2' },
+    editorial: { nome: 'Editorial', desc: 'Preto e off-white, cara de revista.', disp: '"Instrument Serif", serif', bg: '#F2F0EB', ink: '#111111', sw: ['#111111', '#2433C7', '#E4E1DA'], theme: '#F2F0EB' },
+    barbearia: { nome: 'Barbearia', desc: 'Verde-garrafa, couro e creme.', disp: '"Oswald", sans-serif', bg: '#EFE6D8', ink: '#1F3B2D', sw: ['#1F3B2D', '#8B5A3C', '#E7DAC6'], theme: '#EFE6D8' },
     // Temas por ramo: cores e fundo desenhado ficam no style.css (bloco gerado por real/ferramentas/temas_ramo.py).
-    navalha: { ramo: true, nome: 'Navalha', desc: 'Barbearia: tesoura, navalha e bigode.', fonts: 'Bebas+Neue&family=Barlow:wght@400;500;600', disp: '"Bebas Neue", sans-serif', bg: '#F1ECE4', ink: '#1C2430', sw: ['#A3322A', '#1F4E79', '#1C2430'] },
-    pet: { ramo: true, nome: 'Pet', desc: 'Patinha, cão e gato.', fonts: 'Fredoka:wght@500;600&family=Nunito:wght@400;600;700', disp: '"Fredoka", sans-serif', bg: '#EDF4F1', ink: '#183B39', sw: ['#1F6F6A', '#C8641F', '#DCEBE7'] },
-    sorriso: { ramo: true, nome: 'Sorriso', desc: 'Dentista: dente, escova e brilho.', fonts: 'Lexend:wght@400;500;600', disp: '"Lexend", sans-serif', bg: '#EEF5F9', ink: '#123049', sw: ['#1D6FA3', '#1E8A82', '#DCEAF4'] },
-    salao: { ramo: true, nome: 'Salão', desc: 'Secador, mechas e tesoura.', fonts: 'Playfair+Display:wght@500;600&family=Lato:wght@400;700', disp: '"Playfair Display", serif', bg: '#F7EEF0', ink: '#3B1D2E', sw: ['#8E3460', '#A9652C', '#F2DDE6'] },
-    unhas: { ramo: true, nome: 'Unhas', desc: 'Esmalte, lixa e brilho.', fonts: 'DM+Serif+Display&family=Poppins:wght@400;500;600', disp: '"DM Serif Display", serif', bg: '#FBEFEB', ink: '#46202B', sw: ['#C23F57', '#9C7020', '#F7DEDF'] },
-    olhar: { ramo: true, nome: 'Olhar', desc: 'Sobrancelhas e cílios.', fonts: 'Prata&family=Mulish:wght@400;600;700', disp: '"Prata", serif', bg: '#F4EDE6', ink: '#36271F', sw: ['#6E4B36', '#8E6A33', '#EBDDD0'] },
-    pele: { ramo: true, nome: 'Pele', desc: 'Estética e spa: gota, folha e pedras.', fonts: 'Lora:wght@500;600&family=Quicksand:wght@400;500;600', disp: '"Lora", serif', bg: '#F1EFF5', ink: '#2C2843', sw: ['#5F4FA0', '#4C7A60', '#E5E0F2'] },
-    consultorio: { ramo: true, nome: 'Consultório', desc: 'Saúde: estetoscópio e batimento.', fonts: 'IBM+Plex+Sans:wght@400;500;600', disp: '"IBM Plex Sans", sans-serif', bg: '#EEF4F5', ink: '#15333D', sw: ['#1E6F78', '#B54542', '#DAEBED'] },
-    movimento: { ramo: true, nome: 'Movimento', desc: 'Academia e pilates: halter e cronômetro.', fonts: 'Archivo:wght@400;500;600;800', disp: '"Archivo", sans-serif', bg: '#F0F2EA', ink: '#1D2617', sw: ['#3E6B16', '#C2531A', '#E1EBD3'] },
-    tattoo: { ramo: true, nome: 'Tattoo', desc: 'Rosa, âncora e estrela.', fonts: 'Abril+Fatface&family=Space+Grotesk:wght@400;500;600', disp: '"Abril Fatface", serif', bg: '#EFECE7', ink: '#191716', sw: ['#1A1A1A', '#A8261D', '#E3DED6'] },
-    terapia: { ramo: true, nome: 'Terapia', desc: 'Conversa, sol e broto.', fonts: 'Young+Serif&family=Figtree:wght@400;500;600', disp: '"Young Serif", serif', bg: '#F4EEE8', ink: '#3A302B', sw: ['#A65F43', '#5B7757', '#EFDDD2'] },
+    navalha: { ramo: true, nome: 'Navalha', desc: 'Barbearia: tesoura, navalha e bigode.', disp: '"Bebas Neue", sans-serif', bg: '#F1ECE4', ink: '#1C2430', sw: ['#A3322A', '#1F4E79', '#1C2430'] },
+    pet: { ramo: true, nome: 'Pet', desc: 'Patinha, cão e gato.', disp: '"Fredoka", sans-serif', bg: '#EDF4F1', ink: '#183B39', sw: ['#1F6F6A', '#C8641F', '#DCEBE7'] },
+    sorriso: { ramo: true, nome: 'Sorriso', desc: 'Dentista: dente, escova e brilho.', disp: '"Lexend", sans-serif', bg: '#EEF5F9', ink: '#123049', sw: ['#1D6FA3', '#1E8A82', '#DCEAF4'] },
+    salao: { ramo: true, nome: 'Salão', desc: 'Secador, mechas e tesoura.', disp: '"Playfair Display", serif', bg: '#F7EEF0', ink: '#3B1D2E', sw: ['#8E3460', '#A9652C', '#F2DDE6'] },
+    unhas: { ramo: true, nome: 'Unhas', desc: 'Esmalte, lixa e brilho.', disp: '"DM Serif Display", serif', bg: '#FBEFEB', ink: '#46202B', sw: ['#C23F57', '#9C7020', '#F7DEDF'] },
+    olhar: { ramo: true, nome: 'Olhar', desc: 'Sobrancelhas e cílios.', disp: '"Prata", serif', bg: '#F4EDE6', ink: '#36271F', sw: ['#6E4B36', '#8E6A33', '#EBDDD0'] },
+    pele: { ramo: true, nome: 'Pele', desc: 'Estética e spa: gota, folha e pedras.', disp: '"Lora", serif', bg: '#F1EFF5', ink: '#2C2843', sw: ['#5F4FA0', '#4C7A60', '#E5E0F2'] },
+    consultorio: { ramo: true, nome: 'Consultório', desc: 'Saúde: estetoscópio e batimento.', disp: '"IBM Plex Sans", sans-serif', bg: '#EEF4F5', ink: '#15333D', sw: ['#1E6F78', '#B54542', '#DAEBED'] },
+    movimento: { ramo: true, nome: 'Movimento', desc: 'Academia e pilates: halter e cronômetro.', disp: '"Archivo", sans-serif', bg: '#F0F2EA', ink: '#1D2617', sw: ['#3E6B16', '#C2531A', '#E1EBD3'] },
+    tattoo: { ramo: true, nome: 'Tattoo', desc: 'Rosa, âncora e estrela.', disp: '"Abril Fatface", serif', bg: '#EFECE7', ink: '#191716', sw: ['#1A1A1A', '#A8261D', '#E3DED6'] },
+    terapia: { ramo: true, nome: 'Terapia', desc: 'Conversa, sol e broto.', disp: '"Young Serif", serif', bg: '#F4EEE8', ink: '#3A302B', sw: ['#A65F43', '#5B7757', '#EFDDD2'] },
   };
   const LOGO = (cls = '') => `<svg class="entre-logo ${cls}" viewBox="26 16 68 70" aria-hidden="true"><path class="b" d="M30 70 V34 A14 14 0 0 1 44 20 H76 A14 14 0 0 1 90 34 V56 A14 14 0 0 1 76 70 H48 L34 82 Z"/><circle class="d" cx="47" cy="45" r="5"/><circle class="d" cx="60" cy="45" r="5"/><circle class="d" cx="73" cy="45" r="5"/></svg>`;
-  const loadedFonts = new Set(['entre']);
+  let letrasDosTemas = false;
+  /** As letras dos temas ficam em pecas/temas/letras.css. É um arquivo só: o navegador baixa apenas as letras que a tela usa. */
   function loadFonts(id) {
-    if (!STYLES[id] || loadedFonts.has(id)) return;
-    loadedFonts.add(id);
+    if (letrasDosTemas || id === 'entre' || !STYLES[id]) return;
+    letrasDosTemas = true;
     const l = document.createElement('link');
-    l.rel = 'stylesheet'; l.href = GF + STYLES[id].fonts;
+    l.rel = 'stylesheet'; l.href = new URL('pecas/temas/letras.css', APP_BASE).href;
     document.head.appendChild(l);
   }
   /** Troca o estilo da tela. persist=false é só a prévia (Ajustes); o salvo fica em businesses.theme. */
@@ -284,6 +285,7 @@
   /** "seu horário" ou "horário de João". */
   const whose = (b) => (b.for_other ? `horário de ${firstName(b.client_name)}` : 'seu horário');
   const BOOK_SEL = 'id, created_at, starts_at, ends_at, status, client_name, for_other, client_id, price_cents, paid_cents, paid_method, paid_at, note, created_by, service_id, service_label, extra_service_ids, staff_id, buffer_min, reminded_at, presence_at, deposit_cents, deposit_due_at, deposit_claimed_at, package_id, part1_cents, part1_method, part1_at, gift_id, clients(name, phone, username)';
+  const BOOK_SEL_PAROU = BOOK_SEL.replace('phone, username)', 'phone, username, wa_optin_at, wa_optout_at)'); // para não sugerir lembrete a quem escreveu "parar"
   // Caixa: forma de pagamento e valor de verdade do atendimento (o recebido, se já recebeu; senão o preço)
   const PAY = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', outro: 'Outro' };
   /** Ainda falta receber: nem pago, nem descontado de um pacote. */
@@ -781,7 +783,7 @@
     if (!r.ok) return;
     const html = await r.clone().text(), c = await caches.open(nome);
     // A página e os arquivos que ELA pede: nunca uma mistura de duas versões. addAll guarda todos ou nenhum.
-    await c.addAll([...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css)(?:\?[^"]*)?)"/g)].map((m) => m[1]));
+    await c.addAll([...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|woff2)(?:\?[^"]*)?)"/g)].map((m) => m[1]));
     await c.put('/app/', r);
     store.set('casca', nome);
     for (const k of await caches.keys()) if (k.startsWith('entre-app') && k !== nome) await caches.delete(k);
@@ -823,8 +825,15 @@
 
   /** O negócio que abre: o último usado neste aparelho; senão, o da própria pessoa. */
   const meuNegocio = () => S.bizList.find((b) => b.id === store.get('biz')) || S.bizList.find((b) => b.owner_id === S.session?.user?.id) || S.bizList[0];
+  /** Os negócios desta pessoa. O que ela criou vem inteiro; o em que ela é da equipe vem por equipe_negocios(), sem a cobrança e o que é só do dono (27/12). Banco que ainda não tem a função: a linha da tabela, como era. */
+  async function leNegocios() {
+    const [l, e] = await Promise.all([sb.from('businesses').select('*').order('created_at'), sb.rpc('equipe_negocios')]), todos = must(l), daEquipe = ouVazio(e) || [];
+    return [...todos.filter((b) => !daEquipe.some((x) => x.id === b.id)), ...daEquipe].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  }
+  /** Só o negócio aberto, de novo. Sumiu: undefined. */
+  const leEste = async () => { const id = S.biz.id; return (isOwner() ? must(await sb.from('businesses').select('*').eq('id', id).limit(1)) : await leNegocios()).find((b) => b.id === id); };
   async function start() {
-    S.bizList = must(await sb.from('businesses').select('*').order('created_at'));
+    S.bizList = await leNegocios();
     // Equipe (23/12): 'equipe' = abriu um convite, ou já é da equipe de alguém. Os convites são do e-mail confirmado desta conta.
     const daEquipe = store.get('equipe') === '1';
     if (!S.bizList.length || daEquipe) {
@@ -835,7 +844,7 @@
         // 24/12: quem já tem negócio continua nele. Qualquer um convida pelo e-mail: um salão com o mesmo nome abria no lugar do dela, sem ela tocar em nada, e os clientes novos iam para o estranho.
         const tinha = meuNegocio();
         store.set('biz', tinha?.id || novo[0]);
-        S.bizList = must(await sb.from('businesses').select('*').order('created_at'));
+        S.bizList = await leNegocios();
         toast(tinha ? `${S.bizList.find((b) => b.id === novo[0])?.name || 'Outro negócio'} pôs você na equipe. Para abrir, vá em Ajustes.` : 'Pronto! Você já está na equipe.', 'ok');
       }
     }
@@ -877,7 +886,7 @@
     if (vale()) { S.leuN = n; Object.assign(S, novo, { euDe: conta }); }
   }
   async function reloadBiz() {
-    const [biz] = must(await sb.from('businesses').select('*').eq('id', S.biz.id).limit(1));
+    const biz = await leEste();
     // O negócio sumiu (apagado em outro aparelho ou pelo suporte): recomeça em vez de travar com erro.
     if (!biz) { store.set('biz', ''); start().catch(fatal); throw new Error('Esse negócio não existe mais. Recarregando…'); }
     S.biz = biz;
@@ -2489,7 +2498,7 @@
     const desenha = ['inicio', 'agenda', 'conversas'].includes(tab);
     if (desenha && !livre()) return; // abriu uma janela enquanto perguntava: a mudança fica para a próxima volta, sem ser dada como vista
     // 23/12: o negócio também. O app aberto no balcão seguia com "Secretária ligada" depois de o cartão recusar, de ela parar ou de o WhatsApp cair.
-    const era = S.biz, { data: b } = await sb.from('businesses').select('*').eq('id', biz).maybeSingle().then((r) => r, () => ({}));
+    const era = S.biz, b = await leEste().catch(() => null);
     if (S.biz?.id !== biz || S.tab !== tab || (desenha && !livre())) return;
     if (b && S.biz === era) { S.biz = b; S.bizList = S.bizList.map((x) => (x.id === biz ? b : x)); renderTop(); } // salvou algo enquanto perguntava: vale o que salvou
     if (!igual) S.insOld = true;
@@ -3581,9 +3590,9 @@
         .neq('status', 'cancelled').gte('created_at', dayStartIso(addDays(t, -6))).limit(1000),
       // Caixa: o que foi recebido hoje (de atendimentos de qualquer dia, inclusive sinal)
       received(dayStartIso(t), dayStartIso(addDays(t, 1))),
-      sb.from('bookings').select(BOOK_SEL).eq('business_id', id).eq('status', 'confirmed')
+      sb.from('bookings').select(BOOK_SEL_PAROU).eq('business_id', id).eq('status', 'confirmed')
         .gte('starts_at', dayStartIso(addDays(t, 1))).lt('starts_at', dayStartIso(addDays(t, 2))).order('starts_at').limit(100),
-      allRows(() => sb.from('clients').select('id, name, phone, username, birthday').eq('business_id', id).not('birthday', 'is', null).order('id')),
+      allRows(() => sb.from('clients').select('id, name, phone, username, birthday, wa_optin_at, wa_optout_at').eq('business_id', id).not('birthday', 'is', null).order('id')),
       allRows(() => sb.from('waitlist').select('*').eq('business_id', id).eq('status', 'waiting').order('created_at').order('id'), 5000), // todos, como em waiting()
       S.ins ? loadInsights().catch((e) => { console.warn('histórico indisponível', e); return null; }) : insDepois(),
     ]);
@@ -3621,7 +3630,7 @@
     const dono = isOwner(); // a equipe não vê dinheiro, plano nem o que falta configurar
     const sub = !dono && S.homeSub === 'dinheiro' ? '' : S.homeSub;
     const recebidoHoje = PG.reduce((s, b) => s + (b.paid_cents || 0), 0);
-    const avisarParts = [remindCard(AM), bdayCard(BD), waitCard(WL, WS), fillCard(FP), reviewCard(AV)];
+    const avisarParts = [remindCard(AM.filter((b) => !stopped(b.clients))), bdayCard(BD.filter((c) => !stopped(c))), /* 27/12: quem escreveu "parar" não entra em sugestão nenhuma */ waitCard(WL, WS), fillCard(FP), reviewCard(AV)];
     // Mensagens prontas = o número de cada cartão; nos aniversários, só os de hoje (os próximos ainda não têm botão).
     const avisarCount = avisarParts.reduce((s, h, i) => s + (i === 1 ? (h.match(/data-bday="/g) || []).length : Number((/class="count">(\d+)</.exec(h) || [])[1] || 0)), 0);
     const chev = '<svg class="go-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
@@ -6374,7 +6383,7 @@
           <p class="hint">Desligado: a secretária cria um <b>pedido</b> e você confirma aqui. Ligado: já fica confirmado.</p>
           <label>Quem falta muito espera a sua confirmação<select name="noshow_limit">${[['', 'Não usar'], [2, 'A partir de 2 faltas'], [3, 'A partir de 3 faltas'], [4, 'A partir de 4 faltas']].map(([k, t]) => `<option value="${k}" ${(b.noshow_limit || '') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
           <p class="hint">Conta as faltas dos últimos 12 meses. Dá para mudar a regra de uma pessoa na ficha dela.</p>
-          <label class="switch"><input type="checkbox" name="health_business" ${b.health_business ? 'checked' : ''}><span>É serviço de saúde (a secretária nunca dá orientação de saúde)</span></label>
+          <label class="switch"><input type="checkbox" name="health_business" ${b.health_business ? 'checked' : ''}><span>É serviço de saúde ou cuida do corpo (a secretária nunca dá orientação de saúde)</span></label>
           <div class="two">
             <label>Intervalo da agenda<select name="slot_minutes">${[10, 15, 20, 30, 60].map((m) => `<option value="${m}" ${b.slot_minutes === m ? 'selected' : ''}>${m} min</option>`).join('')}</select></label>
             <label>Antecedência mínima<select name="min_notice_minutes">${[[0, 'nenhuma'], [30, '30 min'], [60, '1 h'], [120, '2 h'], [240, '4 h'], [720, '12 h'], [1440, '1 dia']].map(([m, t]) => `<option value="${m}" ${b.min_notice_minutes === m ? 'selected' : ''}>${t}</option>`).join('')}</select></label>

@@ -1,0 +1,6 @@
+# O app, a demonstração e o link de agendar ficam fora da busca com "noindex" dentro da própria página.
+# Não coloque Disallow neles: sem abrir a página, o Google não vê o "noindex" e ainda pode mostrar o endereço.
+User-agent: *
+Allow: /
+
+Sitemap: https://useentre.com.br/sitemap.xml

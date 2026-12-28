@@ -1,0 +1,169 @@
+/* Páginas que o Google mostra (ramos, guias e ajuda). Mesmo visual da V5, sem vídeo, sem animação e sem JavaScript */
+@font-face{font-family:Gabarito;src:url(/v5/gabarito.woff2) format("woff2");font-weight:400 800;font-display:swap}
+:root{color-scheme:only light;--papel:#fdfbf6;--claro:#e9f4ec;--areia:#fef1e3;--verde:#1c6b4f;--cobre:#f8b884;--tinta:#143b2e;--suave:#486358;--linha:#143b2e24}
+*{box-sizing:border-box}
+html{scroll-padding-top:92px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--papel);color:var(--tinta);font:400 18px/1.55 Gabarito,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{width:min(1192px,90%);margin:auto}
+h1,h2,h3,p,ol,ul,figure,table{margin:0;padding:0}ol,ul{list-style:none}
+h1,h2{font-weight:700;letter-spacing:-.03em;text-wrap:balance}
+h1{font-size:clamp(38px,5.1vw,72px);line-height:1.01}
+h2{font-size:clamp(31px,3.9vw,54px);line-height:1.05}
+h3{font-size:22px;font-weight:650;letter-spacing:-.01em;line-height:1.25}
+p{text-wrap:pretty}a{color:inherit;text-underline-offset:4px}
+b{font-weight:650}
+svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.75;flex:none}
+:focus-visible{outline:3px solid #b4560f;outline-offset:4px;border-radius:6px}.capa :focus-visible,.fim :focus-visible{outline-color:#ffd9b5}
+.fino{font-size:15px;color:var(--suave)}
+.so-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.pular{position:absolute;left:12px;top:-90px;z-index:9;background:var(--cobre);padding:13px 20px;border-radius:0 0 12px 12px;font-weight:650}.pular:focus{top:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:13px 28px;border-radius:16px;background:var(--cobre);color:var(--tinta);font-weight:650;text-decoration:none;white-space:nowrap;transition:background-color .16s}
+.btn:hover{background:#ffc99d}
+.btn.vazio{background:none;color:inherit;box-shadow:inset 0 0 0 1.5px currentColor}.btn.vazio:hover{background:#ffffff1f}
+
+/* Barra */
+header{position:sticky;top:0;z-index:5;background:var(--papel);border-bottom:1px solid var(--linha)}
+.barra{display:flex;align-items:center;justify-content:space-between;gap:16px;height:76px}
+.marca{display:flex;align-items:center;gap:9px;min-height:48px;font-size:30px;font-weight:750;letter-spacing:-.035em;text-decoration:none}.marca img{width:38px;height:38px}
+nav ul{display:flex;gap:30px;font-size:16px}nav a,.entrar,footer a{display:inline-flex;align-items:center;min-height:48px;text-decoration:none}nav a:hover,.entrar:hover,footer a:hover{text-decoration:underline}
+.acoes{display:flex;align-items:center;gap:22px;font-size:16px}.acoes .btn{min-height:48px;padding:10px 20px;border-radius:14px;font-size:16px}
+
+/* Abertura */
+.capa,.fim{--suave:#e6f3ea;--linha:#ffffff3d;color:#fff;background:linear-gradient(168deg,#19654a 20%,#217655)}
+.capa{padding:56px 0 60px}
+.capa .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:5%;align-items:center}
+.capa .texto>p{font-size:21px;color:var(--suave);max-width:27em;margin:24px 0 30px}
+.capa .btn{min-height:62px;font-size:20px;padding:15px 32px}
+.capa .texto .custo{font-size:18px;margin:16px 0 0}.custo a{color:#fff;font-weight:600}
+
+/* Conversa: quem fala vem escrito, para não depender da cor */
+.fala{display:flex;flex-direction:column;gap:9px;color:var(--tinta)}
+.fala li{align-self:flex-start;max-width:90%;padding:9px 13px;border-radius:5px 16px 16px;background:#fff;font-size:16px;line-height:1.38}
+.fala .ela{align-self:flex-end;border-radius:16px 5px 16px 16px;background:#cdf3bd}
+.fala li>b{display:block;font-size:13px;color:#8f3f0b}.fala .ela>b{color:#14553c}
+.fone{border:8px solid #124a37;border-radius:38px;background:#e9e6da;overflow:hidden;box-shadow:0 30px 54px -18px #0a30238c}
+.fone .topo{display:flex;align-items:center;gap:10px;padding:11px 15px;background:#fff;color:var(--tinta);line-height:1.25;font-weight:650}.fone .topo small{display:block;font-weight:400;font-size:14px;color:#3c5a4e}
+.inicial{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#1f7a57;color:#fff;font-size:15px;flex:none}
+.fone .fala{padding:16px 13px 18px}
+
+/* Agenda por profissional: cada linha vale meia hora, então o tamanho do bloco é a duração de verdade */
+.cena{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:22px;align-items:center}
+.cadeiras{background:#fffdf7;color:var(--tinta);border-radius:24px;padding:16px 14px 14px;box-shadow:0 30px 54px -22px #0a30238c}
+.cadeiras>b{display:block;padding:0 4px 10px;font-size:19px}
+.dia{display:grid;grid-template-columns:32px 1fr 1fr;grid-template-rows:28px repeat(7,41px);gap:4px 6px;font-size:14px;line-height:1.2}
+.dia span{border-radius:9px;padding:6px 7px;background:#dfeee4;overflow:hidden}.dia .h{background:none;padding:2px 0;color:#48605a;font-variant-numeric:tabular-nums}.dia .q{background:none;padding:2px 4px;font-weight:650;font-size:15px}
+.dia .livre{background:none;box-shadow:inset 0 0 0 1px #0b241d38;color:#48605a}.dia .novo{background:#ffd9b5;box-shadow:inset 0 0 0 2px #b4560f}.dia .novo b{display:block}
+.legenda{grid-column:1/-1;color:var(--suave)}
+
+/* Partes. O navegador só monta as de baixo quando chegam perto da tela, como na V5: a abertura aparece mais cedo */
+.parte,.fim,footer{content-visibility:auto;contain-intrinsic-size:auto 900px}.fim{contain-intrinsic-size:auto 460px}footer{contain-intrinsic-size:auto 110px}
+.parte{padding:96px 0}.verdinho{background:var(--claro)}.areia{background:var(--areia)}
+.dois{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7%;align-items:center}
+.abre{max-width:760px;margin-bottom:40px}.abre p,.lado p{color:var(--suave);font-size:19px;margin-top:18px}
+.lado p b{color:var(--tinta)}
+.caixa{background:#fff;border-radius:28px;padding:26px;box-shadow:0 22px 44px -30px #0d3a2b66}
+.caixa .fala li:not(.ela){background:#f0f1ea}
+.fita{display:grid;grid-template-columns:repeat(14,1fr);gap:4px 3px;margin-bottom:8px;font-size:14px;color:var(--suave);font-variant-numeric:tabular-nums}
+.fita b{grid-column:1/-1;color:var(--tinta);font-size:16px}.fita i{height:26px;border-radius:6px;background:#a9cdb8}.fita .v{background:none;box-shadow:inset 0 0 0 1.5px #1f7a57}.fita .x{background:var(--cobre)}.fita span{grid-column:span 2}
+.caixa .chave{margin:0 0 20px;font-size:15px}
+.tabela{overflow-x:auto}
+table{width:100%;border-collapse:collapse;line-height:1.4}caption{text-align:left;color:var(--suave);font-size:15px;padding-bottom:10px}
+th,td{padding:15px 16px 15px 0;border-bottom:1px solid var(--linha);text-align:left;vertical-align:top}thead th{font-size:15px;font-weight:600;color:var(--suave)}tbody th{font-weight:650;font-size:20px}td:last-child,th:last-child{padding-right:0}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.pontos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:30px 7%;margin-top:44px}.pontos p{color:var(--suave);margin-top:6px}
+.pontos p b{color:var(--tinta)}
+.linha>p:last-child{margin-top:24px}
+
+/* Dúvidas */
+.faq{display:grid;grid-template-columns:4fr 7fr;gap:8%;align-items:start}
+details{border-bottom:1px solid var(--linha)}
+summary{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:17px 0;min-height:60px;font-size:20px;font-weight:600;line-height:1.3;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
+summary:after{content:"";width:16px;height:16px;flex:none;background:linear-gradient(currentColor,currentColor) center/16px 2px no-repeat,linear-gradient(currentColor,currentColor) center/2px 16px no-repeat}details[open] summary:after{background:linear-gradient(currentColor,currentColor) center/16px 2px no-repeat}
+details p{color:var(--suave);padding:0 34px 22px 0;max-width:62ch}
+
+/* Fim e rodapé */
+.fim{padding:84px 0}.fim .wrap{display:grid;grid-template-columns:7fr 5fr;gap:7%;align-items:center}.fim p{color:var(--suave);margin:14px 0 0}.fim .btn{margin-top:26px}
+.antes{border-left:1px solid var(--linha);padding-left:44px}.fim .numero{font-size:32px;font-weight:700;letter-spacing:-.02em;line-height:1.1;color:#ffe0c4;white-space:nowrap;font-variant-numeric:tabular-nums}
+footer{padding:30px 0;font-size:16px}footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 28px}footer ul{display:flex;flex-wrap:wrap;gap:0 28px}
+
+@media(max-width:1080px){.capa .wrap{grid-template-columns:minmax(0,1fr);gap:44px}.cena{max-width:720px}nav{display:none}.dois{gap:5%}}
+/* iPad deitado e notebook pequeno: a coluna estreita quebra "corte + barba" em duas linhas, e "Novo pedido" ficava cortado embaixo */
+@media(min-width:1081px) and (max-width:1270px){.dia:not(.sozinho){grid-template-rows:28px repeat(7,47px)}}
+@media(max-width:760px){
+body{font-size:17px}.wrap{width:min(560px,calc(100% - 40px))}
+.barra{height:66px}.marca{font-size:26px;gap:8px}.marca img{width:33px;height:33px}.entrar{display:none}
+.capa{padding:30px 0 48px}.capa .texto>p{font-size:18px;line-height:1.45;margin:16px 0 22px}.capa .btn{width:100%;min-height:60px}.capa .texto .custo{font-size:16px;margin-top:14px;text-align:center}
+.cena,.dois,.pontos,.faq,.fim .wrap{grid-template-columns:minmax(0,1fr)}.cena{gap:16px}.pontos{gap:24px;margin-top:32px}.dois,.faq{gap:28px}
+.lado{order:-1}.parte{padding:60px 0}.abre{margin-bottom:26px}.abre p,.lado p{font-size:18px;margin-top:14px}
+.caixa{padding:18px 14px;border-radius:24px}
+/* A tabela vira lista: cada linha é um bloco e o nome da coluna vem escrito */
+.vira thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.vira table,.vira tbody,.vira tr,.vira th,.vira td,.vira caption{display:block}.vira tr{padding:15px 0;border-bottom:1px solid var(--linha)}.vira th,.vira td{padding:0;border:0}.vira td{margin-top:4px;white-space:normal}.vira td:before{content:attr(data-c) ": ";color:var(--suave)}
+summary{font-size:19px}.fim{padding:60px 0}.fim .wrap{gap:36px}.fim .btn{width:100%;white-space:normal;text-align:center}.antes{border-left:0;border-top:1px solid var(--linha);padding:32px 0 0}
+}
+@media(max-width:340px){.wrap{width:calc(100% - 28px)}.acoes .btn{padding:10px 14px}.marca{font-size:23px}.fim .numero{font-size:28px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(forced-colors:active){.btn,.fala li,.dia span,.fita i,.caixa,.cadeiras{border:1px solid}}
+/* Página não encontrada */
+.perdida{padding:84px 0 110px}.perdida p{font-size:20px;color:var(--suave);max-width:34em;margin:22px 0 36px}.perdida li{border-top:1px solid var(--linha)}.perdida li:last-child{border-bottom:1px solid var(--linha)}.perdida ul{max-width:640px}.perdida li a{display:block;padding:18px 0;color:var(--suave);text-decoration:none}.perdida li b{display:block;font-size:22px;color:var(--tinta)}.perdida li a:hover b{text-decoration:underline}
+@media(max-width:760px){.perdida{padding:48px 0 72px}.perdida .entrar{display:inline-flex}}
+/* Ligações entre os ramos, no rodapé */
+footer .ramos{display:block;flex-basis:100%;border-top:1px solid var(--linha);margin-top:18px;padding-top:18px}footer .ramos p{color:var(--suave)}
+/* Conta de vários serviços juntos (salão) */
+.conta{background:#fffdf7;color:var(--tinta);border-radius:24px;padding:20px 20px 16px;box-shadow:0 30px 54px -22px #0a30238c}.conta>b{display:block;font-size:19px;margin-bottom:8px}
+.conta li{display:grid;grid-template-columns:1fr auto auto;gap:14px;padding:10px 0;border-bottom:1px dashed #143b2e40;font-size:16px;font-variant-numeric:tabular-nums}.conta li:last-child{border:0;font-weight:700;font-size:19px}.conta li span:nth-child(2){color:#48605a}.conta li:last-child span{color:inherit!important}
+/* Semana com dia especial e feriado (salão) */
+.semana{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}.semana li{background:var(--claro);border-radius:14px;padding:12px 8px;text-align:center;font-size:14px;line-height:1.3;color:var(--suave)}.semana b{display:block;font-size:22px;color:var(--tinta)}.semana .abre2{background:var(--cobre);color:var(--tinta)}.semana .fecha2{background:none;box-shadow:inset 0 0 0 1px #143b2e40}
+/* Foto que a pessoa mandou (manicure) */
+.fala .foto{padding:5px;width:210px}.fala .foto svg{display:block;width:100%;height:auto;border-radius:12px;stroke:none}.fala .foto b{padding:3px 8px 5px}.fala .foto span{display:block;padding:6px 8px 3px}
+/* Cartão do pacote (estética) */
+.pacote{background:#fffdf7;color:var(--tinta);border-radius:24px;padding:20px;box-shadow:0 30px 54px -22px #0a30238c}.pacote>b{font-size:20px}.pacote ol{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:14px 0}.pacote li{aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font-weight:650;font-size:16px;box-shadow:inset 0 0 0 1.5px #143b2e59}.pacote .foi{background:#1c6b4f;color:#fff;box-shadow:none}.pacote .vem{background:var(--cobre);box-shadow:none}.pacote p{font-size:15px;color:#48605a}
+/* Faixa de tempo: atendimento e intervalo na proporção certa (estética e massagem) */
+.faixa{display:flex;gap:4px;margin:6px 0 10px}.faixa li{flex:var(--m) 1 0;min-width:0;border-radius:12px;padding:14px 10px;background:#a9cdb8;font-size:15px;line-height:1.25}.faixa .pausa{background:var(--cobre);padding-inline:4px;text-align:center}.faixa .proximo{background:none;box-shadow:inset 0 0 0 1.5px #1f7a57}.faixa b{display:block}
+@media(max-width:760px){.semana{grid-template-columns:repeat(4,1fr)}.faixa{flex-direction:column}.faixa li{flex:none;min-height:calc(var(--m)*1.5px);padding:10px 12px}.faixa .pausa{text-align:left;padding:4px 12px}}
+/* Agenda de quem atende sem equipe (manicure) */
+.dia.sozinho{grid-template-columns:32px 1fr;grid-template-rows:repeat(6,41px)}.dia.sozinho+.fino{margin-top:14px;color:#48605a}
+/* Tarde de mensagens respondidas (cílios) */
+.relogio{background:#fffdf7;color:var(--tinta);border-radius:28px;padding:24px 24px 18px;box-shadow:0 30px 54px -22px #0a30238c}.relogio>b{font-size:19px;line-height:1.3;display:block;margin-bottom:8px}
+.relogio li{display:grid;grid-template-columns:58px minmax(0,1fr);gap:2px 12px;padding:12px 0;border-top:1px solid #143b2e24;font-size:17px;line-height:1.35}.relogio time{font-weight:650;font-variant-numeric:tabular-nums;color:#1c6b4f}.relogio em{grid-column:2;font-style:normal;font-size:15px;color:#48605a}.relogio .voce{background:#fef1e3;margin:0 -12px;padding-inline:12px;border-radius:12px;border-color:transparent}.relogio .voce time{color:#8f3f0b}.relogio .fino{color:#48605a;margin-top:12px}
+/* Barras por porte (pet shop) */
+.portes{background:#fffdf7;color:var(--tinta);border-radius:24px;padding:20px;box-shadow:0 30px 54px -22px #0a30238c}.portes>b{font-size:19px}.portes li{padding-top:14px;font-size:15px;line-height:1.3}.portes span{display:block}.portes i{display:block;height:16px;border-radius:8px;width:var(--w);background:#a9cdb8;margin:5px 0}.portes .esse i{background:var(--cobre)}.portes .esse span{font-weight:650}.portes em{font-style:normal;color:#48605a;font-variant-numeric:tabular-nums}
+/* Recado para quem tatua, e as três etapas (tatuagem) */
+.recado .acao+p{margin-top:12px}.recado{background:#fffdf7;color:var(--tinta);border-radius:24px;padding:20px;box-shadow:0 30px 54px -22px #0a30238c;font-size:16px;line-height:1.4}.recado>b{font-size:19px;display:block;margin-bottom:8px}.recado .acao{margin-top:14px;padding:12px 14px;border-radius:12px;background:#ffd9b5;font-weight:650;font-size:15px}
+.fala .voz{background:#1c6b4f;color:#fff}.fala .voz>b{color:#cdf3bd}
+.etapas{display:grid;grid-template-columns:3fr 6fr 4fr;gap:14px}.etapas li{border-top:6px solid var(--cobre);padding-top:16px}.etapas b{font-size:23px;display:block}.etapas em{font-style:normal;color:#8f3f0b;font-weight:600}.etapas p{color:var(--suave);margin-top:8px;max-width:26em}
+@media(max-width:760px){.etapas{grid-template-columns:minmax(0,1fr);gap:26px}}
+/* Celular em silêncio (massagem) */
+.modo{background:#0d3a2b;color:#fff;border-radius:24px;padding:20px;box-shadow:0 30px 54px -22px #0a30238c;font-size:16px;line-height:1.4}.modo p{margin-top:8px;color:#dff0e6}.modo .grande{font-size:26px;font-weight:700;letter-spacing:-.02em;color:#fff;line-height:1.1}.modo .acao{margin-top:14px;padding:12px 14px;border-radius:12px;background:#ffd9b5;color:var(--tinta);font-weight:650;font-size:15px}
+/* Doze retornos (podologia) */
+.meses{display:grid;grid-template-columns:repeat(12,1fr);gap:8px;margin-bottom:14px}.meses li{background:#fff;border-radius:12px;padding:14px 4px;text-align:center;font-weight:650;font-size:15px;line-height:1.25;border-top:5px solid #1c6b4f}.meses .fora{background:none;border-color:transparent;box-shadow:inset 0 0 0 1.5px #b4560f;color:#8f3f0b}
+/* O que ela resolve e o que passa (clínica) */
+.divide{display:grid;grid-template-columns:1fr 1fr;border-radius:28px;overflow:hidden;box-shadow:0 30px 54px -22px #0a30238c;color:var(--tinta);background:#fffdf7}.divide>div{padding:24px 22px 10px}.divide b{font-size:20px;display:block;margin-bottom:8px}.divide li{padding:11px 0;border-top:1px solid #143b2e24;font-size:16px;line-height:1.35}.divide .passa{background:#fef1e3}.divide .fino{grid-column:1/-1;padding:12px 22px 16px;color:#48605a;border-top:1px solid #143b2e24}
+.etapas.iguais{grid-template-columns:repeat(3,1fr)}
+@media(max-width:760px){.meses{grid-template-columns:repeat(4,1fr)}.etapas.iguais{grid-template-columns:minmax(0,1fr)}.divide{grid-template-columns:minmax(0,1fr)}}
+/* Central de ajuda: letra maior, um passo por vez, foto da tela ao lado */
+.ajuda{padding:44px 0 80px;font-size:19px}.ajuda .wrap{width:min(960px,90%)}.ajuda h1{font-size:clamp(36px,4.6vw,56px);max-width:16em}
+.trilha{font-size:16px;color:var(--suave);margin-bottom:14px}.resumo{font-size:21px;color:var(--suave);max-width:34em;margin-top:16px}
+.passos{counter-reset:p;margin-top:44px}.passos li{counter-increment:p;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:56px;align-items:center;padding:40px 0;border-top:1px solid var(--linha)}.passos .semfoto{grid-template-columns:minmax(0,1fr)}
+.passos h2,.ajuda .errado h2,.contato h2,.assuntos h2{font-size:28px;line-height:1.15}.passos li>div{position:relative;padding-left:62px}.passos li>div:before{content:counter(p);position:absolute;left:0;top:-5px;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--cobre);font-weight:700;font-size:21px}
+.passos p{margin-top:12px;max-width:32em}.passos img{width:100%;height:auto;border:7px solid #124a37;border-radius:34px;background:#f1f3ee}
+.bt{white-space:normal;background:var(--claro);border-radius:7px;padding:2px 7px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.errado{border-top:1px solid var(--linha);padding-top:44px;display:grid;grid-template-columns:3fr 7fr;gap:6%}.errado details p{font-size:18px}
+.segue{margin:44px 0 0;color:var(--suave)}.segue a{display:block;color:var(--tinta);font-size:26px;font-weight:650;line-height:1.2;margin-top:6px}
+.contato{margin-top:52px;padding:28px 30px;border-radius:24px;background:var(--areia)}.contato p{margin-top:8px;max-width:44em}
+.busca{margin-top:32px}.busca[hidden]{display:none}.busca label{display:block;font-weight:650}.busca input{display:block;width:100%;max-width:560px;min-height:60px;margin-top:8px;padding:12px 20px;font:inherit;font-size:20px;border:1.5px solid #6f8a7e;border-radius:16px;background:#fff;color:var(--tinta)}.busca input::placeholder{color:#5d7569;opacity:1}.busca p{min-height:30px;margin-top:8px;color:var(--suave)}
+.assuntos{display:grid;grid-template-columns:1fr 1fr;gap:44px 7%;margin-top:28px}.assuntos [hidden]{display:none}.assuntos ol{counter-reset:a}.assuntos ol li{counter-increment:a}.assuntos ol b:before{content:counter(a) ". "}.assuntos li{border-top:1px solid var(--linha)}.assuntos ul,.assuntos ol{margin-top:14px}.assuntos a{display:block;padding:15px 0;text-decoration:none}.assuntos a b{display:block;font-size:20px}.assuntos a span{display:block;font-size:16px;line-height:1.4;color:var(--suave);margin-top:2px}.assuntos a:hover b{text-decoration:underline}
+@media(max-width:760px){.ajuda{padding:28px 0 56px;font-size:18px}.ajuda .wrap{width:min(560px,calc(100% - 40px))}.passos{margin-top:28px}.passos li{grid-template-columns:minmax(0,1fr);gap:22px;padding:30px 0}.passos li>div{padding-left:56px}.passos img{width:min(290px,100%);margin:auto}.errado,.assuntos{grid-template-columns:minmax(0,1fr);gap:12px}.assuntos{gap:36px}.contato{padding:22px 20px}.resumo{font-size:19px}}
+/* Guias: coluna de leitura, mensagens prontas para copiar */
+.guia{padding:44px 0 80px;font-size:19px}.guia .wrap{width:min(760px,90%)}.guia h1{font-size:clamp(34px,4.6vw,54px)}
+.guia h2{font-size:30px;line-height:1.15;margin:52px 0 14px}.guia .wrap>p{margin-top:14px}.guia .resumo{margin-top:18px}
+.numeros{counter-reset:n;margin-top:8px}.numeros li{counter-increment:n;position:relative;padding:11px 0 11px 50px}.numeros li:before{content:counter(n);position:absolute;left:0;top:10px;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--cobre);font-weight:700;font-size:17px}
+.pontinhos li{position:relative;padding:8px 0 8px 26px}.pontinhos li:before{content:"";position:absolute;left:4px;top:20px;width:8px;height:8px;border-radius:50%;background:#1c6b4f}
+.modelo{position:relative;margin-top:14px;padding:18px 20px;border-radius:5px 20px 20px;background:var(--claro)}.modelo p{white-space:pre-line;font-size:18px;line-height:1.45}.modelo button{display:block;margin:12px 0 0;min-height:44px;padding:8px 18px;border:0;border-radius:12px;background:#1c6b4f;color:#fff;font:inherit;font-size:16px;font-weight:650;cursor:pointer}.modelo button:hover{background:#14553c}
+.obs,.fonte{font-size:16px;color:var(--suave)}.guia .tabela{margin-top:18px}.guia tbody th{font-size:18px}.guia td{font-size:17px}
+.entre{margin-top:52px;padding:22px 24px;border-radius:20px;background:var(--areia);font-size:18px}
+.mais ul{display:block;font-size:18px;border-top:1px solid var(--linha)}.mais li{border-bottom:1px solid var(--linha)}.mais a{display:block;padding:15px 0;font-weight:650;text-decoration:none}.mais a:hover{text-decoration:underline}
+.guia .lista{margin-top:36px}.lista li{border-top:1px solid var(--linha)}.lista a{display:block;padding:20px 0;text-decoration:none}.lista b{display:block;font-size:23px;line-height:1.25}.lista span{display:block;font-size:17px;color:var(--suave);margin-top:4px}.lista a:hover b{text-decoration:underline}
+@media(max-width:1080px){.mais{display:block}}
+@media(max-width:760px){.guia{padding:28px 0 56px;font-size:18px}.guia .wrap{width:min(560px,calc(100% - 40px))}.guia h2{font-size:26px;margin-top:42px}}
+/* Segundo botão da capa: a demonstração do ramo */
+.capa .texto .btn{margin:0 12px 12px 0}.capa .btn.vazio{padding:15px 24px}@media(max-width:760px){.capa .texto .btn{margin:0 0 12px}}

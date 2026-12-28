@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="robots" content="noindex">
   <title>Agendar horário</title>
   <meta name="description" content="Escolha o serviço, o dia e o horário. Leva menos de um minuto.">
   <meta name="theme-color" content="#1F7A57">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <!-- Claro/escuro segue o celular da cliente -->
   <script>(function () { var d = document.documentElement; d.dataset.mode = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; })();</script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..600&family=DM+Sans:opsz,wght@9..40,400..700&display=swap" rel="stylesheet">
+  <link rel="preload" href="pecas/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="pecas/letras-agendar.css?v=20261227a">
   <link rel="stylesheet" href="style.css?v=20261225u">
 </head>
 <body class="ag-page">
@@ -22,6 +22,6 @@
   <footer class="ag-foot">Agendamento por <b>Entre</b></footer>
   <div id="toast" class="toast" role="status"></div>
   <script src="config.js?v=20261206a"></script>
-  <script src="agendar.js?v=20261225u"></script>
+  <script src="agendar.js?v=20261227b"></script>
 </body>
 </html>

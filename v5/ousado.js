@@ -219,16 +219,19 @@ if(liga('mascote')){
  let felizAte=0;const feliz=ms=>{felizAte=performance.now()+ms;cara('feliz');setTimeout(()=>{if(performance.now()>=felizAte-20)cara('sorri')},ms)};
  (function pisca(){setTimeout(()=>{if(corpo.dataset.cara==='sorri'){cara('pisca');setTimeout(()=>{if(corpo.dataset.cara==='pisca')cara('sorri')},130)}pisca()},sorte(2200,5200))})();
  // Cada pouso: parte da página, peça onde ele senta, posição na peça (0 a 1), tamanho no computador e no celular, quando pode, posição no celular, solto (não senta na borda)
+ // O texto muda de tamanho com a tela, e ele nunca pousa em cima. Abaixo do parágrafo, no tablet; ao lado do título do final e, se o título enche a coluna (monitor grande), ao lado do botão
+ const abaixo=(q,f,senta=0)=>(r,tam)=>Math.max(f,(um(q).nextElementSibling.getBoundingClientRect().bottom+tam*(.44+senta)-r.top)/r.height);
+ const lado=(r,tam)=>{const g=document.createRange();g.selectNodeContents(um('#t-fim'));const x=g.getBoundingClientRect().right+tam*.46;return x+tam*.46<r.right+30?(x-r.left)/r.width:0};
  const POUSOS=[
   ['.stage',()=>celular.matches?um('#demo'):um('.agenda'),.5,(r,tam)=>1+tam*.43/r.height,164,74,()=>engoliu,[.9,-.01],true],
   ['#comparar',()=>um('.fones'),.5,0,124,74,null,[.5,.88]],
-  ['#como',()=>celular.matches?um('.guia'):um('.fone'),.9,0,122,80,null,[.88,.03]],
+  ['#como',()=>celular.matches?um('.guia'):um('.fone'),.9,abaixo('#t-como',0,.3),122,80,null,[.88,.03]],
   ['.max',()=>todos('.max .letra')[1]||um('.max h3'),celular.matches?1.1:.5,.27,190,86,()=>maxPronto],
   ['.pro',()=>um('.pro h3'),.76,.55,140,88,null,[.8,.5],true],
   ['.resto',()=>um('.calc'),.93,0,120,0],
-  ['#quiz',()=>um('#t-quiz'),.36,4.5,240,84,null,[.9,.02],true],
-  ['#duvidas',()=>um('#t-duvidas'),.42,3.1,240,72,null,[.92,.2],true],
-  ['#testar',()=>um('#t-fim'),.82,.3,196,104,null,[.86,.28],true]
+  ['#quiz',()=>um('#t-quiz'),.36,abaixo('#t-quiz',4.5),240,84,null,[.9,.02],true],
+  ['#duvidas',()=>um('#t-duvidas'),.42,abaixo('#t-duvidas',3.1),240,72,null,[.92,.2],true],
+  ['#testar',()=>um('#t-fim'),(r,tam)=>Math.max(.82,lado(r,tam)),(r,tam)=>lado(r,tam)?.3:abaixo('#t-fim',0)(r,tam),196,104,null,[.86,.28],true]
  ];
  const secoes=POUSOS.map(p=>um(p[0]));
  let x=innerWidth/2,y=-300,vx=0,vy=0,t=0,vt=0,atual=-1,rodando=false,antes=0,sumido=true;
@@ -236,7 +239,7 @@ if(liga('mascote')){
   const meio=innerHeight*.55;let i=secoes.findIndex(s=>{const r=s.getBoundingClientRect();const a=r.height?r:s.firstElementChild.getBoundingClientRect();return a.top<=meio&&(r.height?r.bottom:um('.compara').getBoundingClientRect().bottom)>meio});
   const naDor=dor.getBoundingClientRect();if(naDor.height&&naDor.top<=meio&&naDor.bottom>meio)i=-2;
   if(i<0||(POUSOS[i][6]&&!POUSOS[i][6]()))return {i,some:true};
-  const p=POUSOS[i], cel=celular.matches, tam=(cel?p[5]:p[4])*(cel?1:entre(.72,innerWidth/1440,1.15)), r=p[1]().getBoundingClientRect(), fx=cel&&p[7]?p[7][0]:p[2], lugar=cel&&p[7]?p[7][1]:p[3], fy=typeof lugar==='function'?lugar(r,tam):lugar;
+  const p=POUSOS[i], cel=celular.matches, tam=(cel?p[5]:p[4])*(cel?1:entre(.72,innerWidth/1440,1.15)), r=p[1]().getBoundingClientRect(), coluna=cel&&p[7]?p[7][0]:p[2], fx=typeof coluna==='function'?coluna(r,tam):coluna, lugar=cel&&p[7]?p[7][1]:p[3], fy=typeof lugar==='function'?lugar(r,tam):lugar;
   if(!tam||r.bottom<-200||r.top>innerHeight+200)return {i,some:true};
   const cheio=p[8]||(cel&&p[7]);
   return {i,tam,x:entre(tam*.5+4,r.left+r.width*fx,innerWidth-tam*.5-4),y:r.top+r.height*fy-(cheio?0:tam*.3)};

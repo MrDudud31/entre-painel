@@ -62,7 +62,7 @@
   bookings.push({ id: uid(), business_id: biz, client_id: null, service_id: null, staff_id: ana, starts_at: sp(0, 12), ends_at: sp(0, 13), status: 'block', client_name: '', price_cents: null, note: 'Almoço', created_by: 'owner', created_at: sp(-5, 9) });
   book(0, 14, 0, S.corte, ana, C.renata, { by: 'assistant', createdAt: sp(-1, 23, 18) });
   book(0, 16, 0, S.escova, ana, C.larissa, { by: 'owner' });
-  book(0, 9, 30, S.pemao, bia, C.mariana);
+  book(0, 9, 30, S.pemao, bia, C.debora, { createdAt: iso(Date.now() - D) });
   book(0, 11, 30, S.mao, bia, C.fernanda, { by: 'link' });
   book(0, 14, 30, S.gel, bia, C.camila, { by: 'assistant', createdAt: sp(-2, 22, 41) });
   book(0, 16, 30, S.mao, bia, C.patricia);
@@ -103,8 +103,17 @@
   // Quem sumiu: vieram faz tempo e não voltaram.
   book(-70, 10, 0, S.corte, ana, C.vanessa, { status: 'done' });
   book(-96, 14, 0, S.pemao, bia, C.cristina, { status: 'done' });
+  // 25/12: a Mariana pede para amanhã "como da última vez", e tinha feito a mão ontem e pé e mão hoje. Nos dias perto, quem veio foi outra pessoa; a última vez dela é um pé e mão com a Bia.
+  const diaDe = (x) => Math.floor((Date.parse(x.starts_at) - 3 * H) / D), perto = bookings.filter((x) => x.client_id && diaDe(x) > Math.floor((Date.now() - 3 * H) / D) - 12);
+  const quantas = (c, x) => perto.reduce((n, y) => n + (y.client_id !== c.id ? 0 : diaDe(y) === diaDe(x) ? 99 : y.service_id === x.service_id && Math.abs(diaDe(y) - diaDe(x)) < 3 ? 50 : 1), 0); // nunca duas vezes no dia, nem o mesmo serviço em dias seguidos
+  for (const x of perto) if (x.client_id === C.mariana.id && x.status !== 'pending') {
+    const outra = pool.map((n) => C[n]).filter((c) => c !== C.mariana).sort((a, z) => quantas(a, x) - quantas(z, x))[0];
+    Object.assign(x, { client_id: outra.id, client_name: outra.name });
+  }
 
   const v1 = uid(), v2 = uid();
+  // A conversa é de ontem às 23h: "amanhã" nela seria hoje, e o pedido é para amanhã. Por isso ela diz o dia da semana.
+  const doPedido = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(spMs(1, 14) - 3 * H).getUTCDay()];
   const db = {
     gifts: [],
     products: [],
@@ -144,10 +153,10 @@
       { id: v2, business_id: biz, client_id: C.fernanda.id, paused_until: null, needs_human: true, last_message_at: iso(Date.now() - 6 * 60e3) },
     ],
     messages: [
-      { id: uid(), business_id: biz, conversation_id: v1, author: 'client', body: 'Oi! Tem horário amanhã à tarde pra pé e mão?', created_at: sp(-1, 23, 9), send_error: null },
-      { id: uid(), business_id: biz, conversation_id: v1, author: 'assistant', body: 'Oi, Mariana! Studio Bela aqui. Amanhã tenho 14h com a Bia, como da última vez. Pode ser?', created_at: sp(-1, 23, 10), send_error: null },
+      { id: uid(), business_id: biz, conversation_id: v1, author: 'client', body: `Oi! Tem horário ${doPedido} à tarde pra pé e mão?`, created_at: sp(-1, 23, 9), send_error: null },
+      { id: uid(), business_id: biz, conversation_id: v1, author: 'assistant', body: `Oi, Mariana! Studio Bela aqui. ${doPedido.replace(/^./, (x) => x.toUpperCase())} tenho 14h com a Bia, como da última vez. Pode ser?`, created_at: sp(-1, 23, 10), send_error: null },
       { id: uid(), business_id: biz, conversation_id: v1, author: 'client', body: 'Pode sim!', created_at: sp(-1, 23, 11), send_error: null },
-      { id: uid(), business_id: biz, conversation_id: v1, author: 'assistant', body: 'Anotei: Pé e mão amanhã às 14h com a Bia, R$ 70. A Ana confirma em breve 💅', created_at: sp(-1, 23, 12), send_error: null },
+      { id: uid(), business_id: biz, conversation_id: v1, author: 'assistant', body: `Anotei: Pé e mão ${doPedido} às 14h com a Bia, R$ 70. A Ana confirma em breve 💅`, created_at: sp(-1, 23, 12), send_error: null },
       { id: uid(), business_id: biz, conversation_id: v2, author: 'client', body: 'Dá pra levar minha filha junto? Ela também quer fazer a unha.', created_at: iso(Date.now() - 8 * 60e3), send_error: null },
       { id: uid(), business_id: biz, conversation_id: v2, author: 'assistant', body: 'Essa eu deixo com a Ana, que já foi avisada. Ela te responde por aqui em breve!', created_at: iso(Date.now() - 6 * 60e3), send_error: null },
     ],

@@ -330,6 +330,9 @@ new MutationObserver(()=>{
  resposta.classList.toggle('deuErro',/^(Não|Informe|Este|Esse|A senha|Espere)/.test(resposta.textContent));
  if(resposta.textContent)caixa.scrollTop=caixa.scrollHeight;
 }).observe(resposta,{childList:true});
+// As páginas por ramo, os guias e a ajuda mandam para /#criar-conta: o cadastro já abre. O endereço volta ao normal para não reabrir sozinho
+function pedeConta(){if(location.hash!=='#criar-conta')return;history.replaceState(null,'',location.pathname+location.search);um('.introMain [data-plan]').click()}
+pedeConta();addEventListener('hashchange',pedeConta);
 // ---------- Velocidade ----------
 // As partes de baixo são montadas aos poucos, com o aparelho livre: a primeira tela abre mais rápido
 const livre=window.requestIdleCallback||(f=>setTimeout(f,150));

@@ -21,7 +21,7 @@
   let _db;
   function aplicar(db) {
     const b = db.businesses[0];
-    Object.assign(b, { name: P.nome, owner_name: P.dona || '', kind: P.tipo || b.kind, address: P.endereco || b.address, booking_slug: P.slug, pix_key: 'pix@' + P.slug + '.com.br' });
+    Object.assign(b, { name: P.nome, owner_name: P.dona || '', kind: P.tipo || b.kind, health_business: /^(estetica|clinica|dentista|pet|academia|spa|terapia|outro)$/.test(P.tipo || b.kind), address: P.endereco || b.address, booking_slug: P.slug, pix_key: 'pix@' + P.slug + '.com.br' });
     const old = db.staff.slice(); const n = P.equipe.length;
     const keep = P.equipe.map((e, i) => old[i] || { id: 'st-' + i, business_id: b.id, name: '', active: true, commission_pct: null });
     keep.forEach((s, i) => { s.name = P.equipe[i].nome; s.commission_pct = i === 0 ? null : (s.commission_pct || 40); });
@@ -74,6 +74,7 @@
     m2[0].body = 'Dá pra levar minha filha junto? Ela também quer fazer.';
     m2[1].body = 'Essa eu deixo com ' + (P.dona ? (P.dona_art || 'a') + ' ' + P.dona : 'a equipe') + ', que já foi avisada. Te respondem por aqui em breve!';
     db.opening_hours = Object.entries(semana).map(([w, [a, f]]) => ({ business_id: b.id, weekday: Number(w), opens: a + ':00', closes: f + ':00' }));
+    if (P.depois) P.depois(db); // o que só o ramo sabe: clientes, conversas, gastos (ramo.js)
     window.__perfilOk = true;
   }
   Object.defineProperty(window, 'FAKE_DB', { configurable: true, get: () => _db, set: (v) => { _db = v; try { aplicar(v); } catch (e) { window.erroPerfil = String(e && e.stack || e); } } });

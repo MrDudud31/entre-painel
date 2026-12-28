@@ -2,7 +2,7 @@
 // Com internet, o app vem SEMPRE da rede, na versão publicada. A cópia guardada (quem guarda é o app.js, guardaApp) só entra
 // quando a rede falha ou não responde em 6 segundos. Só vale para o app: o resto do site passa direto.
 let lenta = 0; // até quando a rede está lenta: depois da primeira espera, os outros arquivos não esperam de novo
-const DO_APP = /^\/(app\/(index\.html)?|app\.js|config\.js|style\.css)$/;
+const DO_APP = /^\/(app\/(index\.html)?|app\.js|config\.js|style\.css|pecas\/(supabase-[\d.]+\.js|letras-app\.css|inter-latin\.woff2))$/;
 self.addEventListener('fetch', (e) => {
   const r = e.request, u = new URL(r.url), abrir = r.mode === 'navigate';
   const meu = u.origin === self.location.origin ? DO_APP.test(u.pathname) && abrir === u.pathname.startsWith('/app/') : /\/@supabase\/supabase-js@/.test(u.pathname);
