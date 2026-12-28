@@ -1080,7 +1080,7 @@
     upd();
   }
   function cancelSheet() {
-    const b = S.biz, st = billState(b).stage, until = st === 'grace' ? b.grace_until : chargeDay(b) ? b.next_charge_at : b.paid_until;
+    const b = S.biz, st = billState(b).stage, until = [b.paid_until, b.trial_ends_at, b.grace_until].filter((x) => new Date(x) > new Date()).sort((x, y) => new Date(y) - new Date(x))[0]; // 27/12: a mesma conta do servidor (patchFromPreapproval). Antes a janela dizia um dia e a tela, depois, outro
     sheet('Cancelar assinatura?', `<p>${st === 'unpaid' ? 'O Mercado Pago para de tentar cobrar o seu cartão. A secretária continua parada.'
       : `Você não paga mais nada. A secretária continua respondendo${until ? ` até <b>${esc(billDm(until))}</b>` : ' até o fim do período já pago'} e depois para.`}</p>
       ${unpaidUp(b) ? `<p>Você ainda não pagou nenhum mês do ${esc(PLAN_INFO[b.plan].name)}. Cancelando, você volta agora para o <b>${esc(PLAN_INFO[b.paid_plan].name)}</b>, que já está pago. Se subir de novo depois, o ${esc(PLAN_INFO[b.plan].name)} só entra quando a cobrança dele passar.</p>` : ''}
@@ -6227,7 +6227,7 @@
     const PLANS = { start: ['Start', 150], pro: ['Pro', 600], max: ['Max', 1000] };
     let usageHtml = '';
     if (PLANS[b.plan]) {
-      const d = new Date(), m0 = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+      const m0 = ymOf(today()) + '-01'; // 27/12: o mês do negócio, como na conta da secretária, e não o do relógio do aparelho
       const { count, error } = await sb.from('conversation_days').select('day', { count: 'exact', head: true }).eq('business_id', b.id).gte('day', m0);
       if (!error && count != null) {
         const [pName, lim] = PLANS[b.plan], pct = Math.min(100, Math.round((count / lim) * 100));
