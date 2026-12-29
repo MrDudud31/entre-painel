@@ -1513,7 +1513,10 @@ html.v2 .thread-head { position: sticky; top: 0; z-index: 4; margin: 0; padding:
 html.v2 .thread-head .icon-btn { color: #fff; }
 html.v2 .thread-head a { color: #D5EFE2; }
 html.v2 .thread-head .avatar { background: rgba(255, 255, 255, .18); color: #fff; }
-html.v2 .thread-tools, html.v2 .thread, html.v2 .composer { margin-left: 16px; margin-right: 16px; }
+html.v2 .thread-tools, html.v2 .thread { margin-left: 16px; margin-right: 16px; }
+/* 28/12: de ponta a ponta e emendada no menu. Antes ficava solta, e um pedaço de mensagem aparecia embaixo dela (print do iPhone do Eduardo). */
+html.v2 .composer { z-index: 3; padding: 8px 16px 6px; }
+html.v2 .composer::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 40px; background: inherit; }
 html.v2 .thread-tools { margin-top: 12px; }
 
 /* Janelas que sobem de baixo */

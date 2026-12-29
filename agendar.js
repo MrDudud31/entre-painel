@@ -97,12 +97,16 @@
   const svc = () => svcOf(S.svcs);
   /** Preço e tempo desses serviços com uma pessoa (24/12: cada profissional pode ter o seu). */
   const comPessoa = (ids, p) => { const l = ids.map((id) => { const s = S.info.servicos.find((x) => x.id === id); return (s.proprios || []).find((x) => x.id === p) || s; }); return { duracao: l.reduce((a, x) => a + x.duracao, 0), preco: l.every((x) => x.preco != null) ? l.reduce((a, x) => a + x.preco, 0) : null }; };
+  /** 29/12: o dono marcou "O preço varia" (o app grava esta frase no começo da observação). O link diz "a partir de", como a secretária, e nunca o valor como fechado. */
+  const NOTA_VARIA = 'Preço a partir de. O valor certo a equipe confirma com você.';
+  const varia = (ids) => ids.some((id) => String(S.info.servicos.find((x) => x.id === id)?.obs || '').startsWith(NOTA_VARIA));
+  const semNota = (obs) => (String(obs || '').startsWith(NOTA_VARIA) ? ['o valor certo a equipe confirma', obs.slice(NOTA_VARIA.length).trim()].filter(Boolean).join(' · ') : obs || '');
   /** O que mostrar: se é igual com todo mundo, o valor; se muda, de quanto a quanto. */
   function faixa(ids, quem) {
     const l = (quem?.length ? quem : svcOf(ids).profissionais).map((p) => comPessoa(ids, p)), base = l.length ? l : [svcOf(ids)];
-    const pr = base.map((x) => x.preco), d = base.map((x) => x.duracao), min = Math.min(...pr), max = Math.max(...pr), dmin = Math.min(...d), dmax = Math.max(...d), mudaPreco = pr.some((x) => x !== pr[0]);
-    return { muda: mudaPreco || dmin !== dmax, tempo: dmin === dmax ? dur(dmin) : `${dur(dmin)} a ${dur(dmax)}`, umPreco: !mudaPreco, preco: pr[0], min,
-      curto: !mudaPreco ? priceShort(pr[0]) : pr.includes(null) ? 'a combinar' : `${priceShort(min)} a ${priceShort(max).replace('R$ ', '')}`, aPartir: mudaPreco && !pr.includes(null) };
+    const pr = base.map((x) => x.preco), d = base.map((x) => x.duracao), min = Math.min(...pr), max = Math.max(...pr), dmin = Math.min(...d), dmax = Math.max(...d), mudaPreco = pr.some((x) => x !== pr[0]), v = !pr.includes(null) && varia(ids);
+    return { muda: mudaPreco || dmin !== dmax, tempo: dmin === dmax ? dur(dmin) : `${dur(dmin)} a ${dur(dmax)}`, umPreco: !mudaPreco && !v, preco: pr[0], min, varia: v,
+      curto: v ? `a partir de ${priceShort(min)}` : !mudaPreco ? priceShort(pr[0]) : pr.includes(null) ? 'a combinar' : `${priceShort(min)} a ${priceShort(max).replace('R$ ', '')}`, aPartir: (mudaPreco || v) && !pr.includes(null) };
   }
   const profName = (id) => S.info.profissionais.find((p) => p.id === id)?.nome || '';
   const KIND = { salao: 'Salão de beleza', manicure: 'Unhas', barbearia: 'Barbearia', estetica: 'Estética', clinica: 'Clínica', dentista: 'Dentista', pet: 'Pet shop', academia: 'Academia e pilates', spa: 'Spa e massagem', tatuagem: 'Estúdio de tatuagem', terapia: 'Psicologia e terapia' };
@@ -245,7 +249,7 @@
         nome: S.nome, telefone: S.tel, obs: S.obs, ...(S.outra ? { para: S.para } : {}), aceita_avisos: !!f.get('avisos'), empresa_url: String(f.get('empresa_url') || ''),
       });
       local.set('nome', S.nome); local.set('tel', S.tel);
-      S.done = { status: r.status, repetido: !!r.ja_existia && !r.token, servico: P.servico, com: r.resumo?.com || (P.prof ? profName(P.prof) : ''), data: P.data, hora: P.hora, preco: r.resumo?.preco, nome: P.nome, para: P.outra ? P.para : '', token: r.token || '', sinal: r.sinal || null, inicio: r.inicio || '', fim: r.fim || '' };
+      S.done = { status: r.status, repetido: !!r.ja_existia && !r.token, servico: P.servico, com: r.resumo?.com || (P.prof ? profName(P.prof) : ''), data: P.data, hora: P.hora, preco: r.resumo?.preco != null && varia(P.svcs) ? `a partir de ${brl(r.resumo.preco)}` : r.resumo?.preco, nome: P.nome, para: P.outra ? P.para : '', token: r.token || '', sinal: r.sinal || null, inicio: r.inicio || '', fim: r.fim || '' };
       chime(); buzz([18, 60, 18]);
       sobe(fundo); // já marcou: o Voltar sai da página, e não reabre o formulário
       render(); window.scrollTo(0, 0);
@@ -346,10 +350,10 @@
         const off = !on && cur && (S.svcs.length >= MAX_SVCS || !cur.profissionais.some((p) => x.profissionais.includes(p)));
         return `<button type="button" class="ag2-svc c-${COLORS[i % COLORS.length]}${on ? ' sel' : ''}${off ? ' off' : ''}" data-svc="${esc(x.id)}" aria-pressed="${on}" ${off ? 'disabled' : ''}>
         <span class="ag2-ic">${on ? CHECK : esc(initials(x.nome).slice(0, 1))}</span>
-        <span class="grow"><b>${esc(x.nome)}</b><small>${off ? 'não dá para juntar com o que você escolheu' : esc(fx.tempo) + (x.obs ? ' · ' + esc(x.obs) : '')}</small></span>
+        <span class="grow"><b>${esc(x.nome)}</b><small>${off ? 'não dá para juntar com o que você escolheu' : esc(fx.tempo) + (x.obs ? ' · ' + esc(semNota(x.obs)) : '')}</small></span>
         <span class="ag2-price">${fx.aPartir ? `<small>a partir de</small>${esc(priceShort(fx.min))}` : esc(fx.curto)}</span></button>`;
       }).join('')}</div>`,
-    cur ? `<button type="button" class="ag2-go" id="svcNext">Continuar · ${esc(fc.tempo)} · ${esc(fc.curto)}</button>
+    cur ? `<button type="button" class="ag2-go" id="svcNext">Continuar · ${fc.varia ? '' : esc(fc.tempo) + ' · '}${esc(fc.curto)}</button>
       ${S.svcs.length > 1 ? `<p class="ag2-fine">${esc(cur.nome)}, tudo no mesmo horário.</p>` : ''}` : '');
   }
 
@@ -397,7 +401,7 @@
 
   function viewDados() {
     const s = svc(), quem = S.prof ? [S.prof] : (S.horarios || []).find((h) => h.hora === S.hora)?.com || [], fx = faixa(S.svcs, quem), auto = S.info.negocio.confirma_sozinho, zap = S.info.negocio.tem_whatsapp !== false;
-    return flow(`<h2>Quase lá!</h2>${ticket(s.nome, quem.length === 1 ? profName(quem[0]) : '', S.data, S.hora, fx.umPreco ? fx.preco : `${fx.curto}, conforme quem atender`)}
+    return flow(`<h2>Quase lá!</h2>${ticket(s.nome, quem.length === 1 ? profName(quem[0]) : '', S.data, S.hora, fx.umPreco ? fx.preco : fx.varia ? `${fx.curto}. O valor certo a equipe confirma` : `${fx.curto}, conforme quem atender`)}
       <form id="agForm" class="ag2-form" novalidate>
         <label>Seu nome<input name="nome" autocomplete="name" maxlength="80" required value="${esc(S.nome)}"></label>
         <label>Seu WhatsApp (com DDD)<input name="tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required placeholder="(11) 91234-5678" value="${esc(S.tel)}"></label>

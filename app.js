@@ -3358,8 +3358,10 @@
       const method = PAY[f.get('method')] ? String(f.get('method')) : 'pix';
       // O resto vira uma segunda parte: o sinal continua no dia e na forma em que entrou.
       const partes = resto && b.paid_cents > 0 ? { part1_cents: b.paid_cents, part1_method: b.paid_method || 'pix', part1_at: b.paid_at } : {}, antes = resto ? b.paid_cents : b.part1_cents || 0;
+      // 29/12: o sinal de R$ 50 nunca foi pago e, no dia, a pessoa pagou R$ 50 com desconto: o app lia como sinal e cobrava o resto. O mesmo valor quer dizer duas coisas, e só o dono sabe qual.
+      const quitou = !resto && !b.paid_at && comecou && cents === b.deposit_cents && b.price_cents > cents && confirm(`Entraram ${money(cents)} de ${money(b.price_cents)}, o mesmo valor do sinal. Está tudo pago, com desconto?\n\nSe ainda falta receber o resto, toque em Cancelar.`);
       agora ||= new Date().toISOString();
-      await savePay(b, { paid_cents: antes + cents, paid_method: method, paid_at: (!resto && b.paid_at) || (quando === 'dia' ? b.starts_at : agora), ...partes });
+      await savePay(b, { ...(quitou ? { deposit_cents: null, deposit_due_at: null } : {}), paid_cents: antes + cents, paid_method: method, paid_at: (!resto && b.paid_at) || (quando === 'dia' ? b.starts_at : agora), ...partes });
       store.set('payMethod', method);
       toast(`Recebido ${money(cents)} · ${PAY[method]}${outroDia ? `, no caixa de ${quando === 'dia' ? relDay(dia) : 'hoje'}` : ''} ✅`, 'ok');
       go(S.tab, { quiet: true, keepScroll: true });
