@@ -685,7 +685,7 @@
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return void (erro.textContent = 'Confira o e-mail.');
       if (!passOk(senha)) return void (erro.textContent = PASS_RULE);
       b.disabled = true; erro.textContent = '';
-      const { data, error } = await sb.auth.signUp({ email: mail, password: senha, options: { emailRedirectTo: location.origin + '/app/', data: { termos_de: '2026-12-30', privacidade_de: '2026-12-28', aceitou_em: new Date().toISOString() } } }); // 28/12: qual versão dos termos a pessoa aceitou, e quando
+      const { data, error } = await sb.auth.signUp({ email: mail, password: senha, options: { emailRedirectTo: location.origin + '/app/', data: { termos_de: '2026-12-30', privacidade_de: '2026-12-30', aceitou_em: new Date().toISOString() } } }); // 28/12: qual versão dos termos a pessoa aceitou, e quando
       b.disabled = false; email = mail;
       if (error) return void (erro.textContent = /already registered/i.test(error.message) ? 'Esse e-mail já tem conta. Toque em "Já tenho conta no Entre".' : friendly(error));
       if (data.session) return void entrar(); // sem confirmação de e-mail: o app já abre sozinho
