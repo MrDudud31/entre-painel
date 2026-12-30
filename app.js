@@ -685,7 +685,7 @@
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return void (erro.textContent = 'Confira o e-mail.');
       if (!passOk(senha)) return void (erro.textContent = PASS_RULE);
       b.disabled = true; erro.textContent = '';
-      const { data, error } = await sb.auth.signUp({ email: mail, password: senha, options: { emailRedirectTo: location.origin + '/app/', data: { termos_de: '2026-12-22', privacidade_de: '2026-12-28', aceitou_em: new Date().toISOString() } } }); // 28/12: qual versão dos termos a pessoa aceitou, e quando
+      const { data, error } = await sb.auth.signUp({ email: mail, password: senha, options: { emailRedirectTo: location.origin + '/app/', data: { termos_de: '2026-12-30', privacidade_de: '2026-12-28', aceitou_em: new Date().toISOString() } } }); // 28/12: qual versão dos termos a pessoa aceitou, e quando
       b.disabled = false; email = mail;
       if (error) return void (erro.textContent = /already registered/i.test(error.message) ? 'Esse e-mail já tem conta. Toque em "Já tenho conta no Entre".' : friendly(error));
       if (data.session) return void entrar(); // sem confirmação de e-mail: o app já abre sozinho
@@ -933,8 +933,8 @@
   // Negócio sem billing_status (demonstração, dados de mentira) = liberado, e nada disso aparece.
   const PLAN_INFO = {
     start: { name: 'Start', cents: 6900, sub: '150 conversas · umas 5 pessoas por dia' },
-    pro: { name: 'Pro', cents: 9900, sub: '600 conversas · umas 20 pessoas por dia' },
-    max: { name: 'Max', cents: 14900, sub: '1.000 conversas · resumo do dia e avisos no celular · ajuda do Eduardo no mesmo dia' },
+    pro: { name: 'Pro', cents: 9900, sub: '300 conversas · umas 10 pessoas por dia' },
+    max: { name: 'Max', cents: 19900, sub: '500 conversas · resumo do dia e avisos no celular · ajuda do Eduardo no mesmo dia' },
   };
   function billState(b = S.biz, now = new Date()) {
     const st = b?.billing_status, n = now.getTime(), t = (x) => (x ? new Date(x).getTime() : NaN);
@@ -6443,7 +6443,7 @@
         ${s.active ? '' : '<i class="chip muted">Desativado</i>'}<b class="go">›</b></button>`;
     }).join('');
     // Plano e conversas da secretária no mês (27/11). Uma conversa = uma pessoa atendida num dia (tabela conversation_days).
-    const PLANS = { start: ['Start', 150], pro: ['Pro', 600], max: ['Max', 1000] };
+    const PLANS = { start: ['Start', 150], pro: ['Pro', 300], max: ['Max', 500] };
     let usageHtml = '';
     if (PLANS[b.plan]) {
       // 27/12: o mês do negócio, como na conta da secretária, e não o do relógio do aparelho. 28/12: quem já assina não gasta no mês pago as conversas do teste grátis (conversas-do-teste.sql).
@@ -6451,11 +6451,15 @@
       const mes = ymOf(hj) + '-01', m0 = !noTeste && fimTeste > mes ? fimTeste : mes;
       const { count, error } = await sb.from('conversation_days').select('day', { count: 'exact', head: true }).eq('business_id', b.id).gte('day', m0);
       if (!error && count != null) {
-        const [pName, doPlano] = PLANS[b.plan], lim = noTeste ? Math.max(doPlano, 1000) : doPlano, pct = Math.min(100, Math.round((count / lim) * 100));
-        const tone = count >= lim ? 'full' : pct >= 80 ? 'near' : '';
+        const [pName, doPlano] = PLANS[b.plan], lim = noTeste ? Math.max(doPlano, PLANS.max[1]) : doPlano, pct = Math.min(100, Math.round((count / lim) * 100));
+        // 30/12: o teto de mensagens do WhatsApp (precos-e-teto.sql), a mesma conta do servidor. Só aparece da metade para cima. Quem conectou o próprio número paga a Meta direto e não tem teto.
+        const teste = b.billing_status === 'trial', teto = b.wa_status ? 0 : teste ? Math.min(1000, 8 * doPlano) : 8 * lim;
+        const { count: msgs } = teto ? await sb.from('messages').select('id', { count: 'exact', head: true }).eq('business_id', b.id).in('author', ['assistant', 'owner']).not('wa_message_id', 'is', null).is('send_error', null).gte('created_at', teste && b.trial_started_at ? b.trial_started_at : dayStartIso(m0)) : {};
+        const acabou = msgs >= teto && !!teto, tone = count >= lim || acabou ? 'full' : pct >= 80 || msgs >= teto * 0.8 && teto ? 'near' : '';
+        const zap = msgs >= teto / 2 && teto ? `<p class="tnum">${Number(msgs).toLocaleString('pt-BR')} de ${teto.toLocaleString('pt-BR')} mensagens do WhatsApp ${teste ? 'no teste grátis' : 'este mês'}.</p>` : '';
         usageHtml = `<div class="use-card ${tone}"><div class="use-top"><b>${billState(b).stage === 'free' ? `Plano ${esc(pName)}` : 'Conversas'}</b><small class="tnum">${count} de ${lim} conversas ${m0 > mes ? 'desde o fim do teste' : 'este mês'}</small></div>
-          <div class="use-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${lim}" aria-valuenow="${count}" aria-label="Conversas usadas este mês"><i style="width:${pct}%"></i></div>
-          ${tone === 'full' ? `<p>Chegou ao limite do plano. A secretária atende só mais um pouco e depois deixa as conversas novas para você. Para aumentar, ${b.plan === 'max' || billState(b).stage === 'free' ? 'fale com o Entre' : 'troque de plano aqui em cima'}.</p>` : tone === 'near' ? '<p>Está perto do limite do plano deste mês.</p>' : ''}</div>`;
+          <div class="use-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${lim}" aria-valuenow="${count}" aria-label="Conversas usadas este mês"><i style="width:${pct}%"></i></div>${zap}
+          ${acabou ? `<p>As mensagens ${teste ? 'do teste acabaram' : 'do plano acabaram'}. As conversas novas ficam para você responder.${teste ? ' Para a secretária continuar, escolha um plano.' : ''}</p>` : tone === 'full' ? `<p>Chegou ao limite do plano. A secretária atende só mais um pouco e depois deixa as conversas novas para você. Para aumentar, ${b.plan === 'max' || billState(b).stage === 'free' ? 'fale com o Entre' : 'troque de plano aqui em cima'}.</p>` : tone === 'near' ? '<p>Está perto do limite do plano deste mês.</p>' : ''}</div>`;
       }
     }
     if (stale(opts)) return;

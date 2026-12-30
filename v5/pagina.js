@@ -181,11 +181,11 @@ if(temOlho&&!parado.matches){
 // A conta usa só os números que a pessoa escolhe
 const cPreco=um('#cPreco'), cPerde=um('#cPerde'), total=um('#cTotal'), paga=um('#cPaga');
 function calcula(){
- const preco=+cPreco.value, soma=preco*cPerde.value*4, maior=Math.max(soma,149), n=Math.ceil(149/preco);
+ const preco=+cPreco.value, soma=preco*cPerde.value*4, maior=Math.max(soma,199), n=Math.ceil(199/preco);
  um('#oPreco').textContent=reais(preco);um('#oPerde').textContent=cPerde.value;
  cPreco.setAttribute('aria-valuetext',preco+' reais');
  total.vez=(total.vez||0)+1;total.dataset.conta=soma;total.textContent=reais(soma);
- um('#cBarra').style.setProperty('--q',soma/maior);um('#cBarraMax').style.setProperty('--q',149/maior);
+ um('#cBarra').style.setProperty('--q',soma/maior);um('#cBarraMax').style.setProperty('--q',199/maior);
  const frase=n===1?'1 atendimento de '+reais(preco)+' já paga o Max no mês.':n+' atendimentos de '+reais(preco)+' já pagam o Max no mês.';
  if(paga.textContent!==frase)paga.textContent=frase;
 }
@@ -225,7 +225,7 @@ function mede(){
   return fim;
  });
  const com='Com '+n+' pessoas por dia, ';
- const frase=!start?com+'o Start também chega ao fim do mês. No Pro ainda sobram '+(600-30*n)+' conversas para quando o movimento crescer.'
+ const frase=!start?com+'o Start também chega ao fim do mês. No Pro ainda sobram '+(300-30*n)+' conversas para quando o movimento crescer.'
   :!pro?com+'as conversas do Start acabam no dia '+start+'. Depois disso, gente nova fica no app esperando você responder.'
   :com+'até o Pro acaba antes, no dia '+pro+'. O Max vai até o fim do mês.';
  if(cMes.textContent!==frase)cMes.textContent=frase;
@@ -242,7 +242,7 @@ maisDuvidas.onclick=()=>{
 // ---------- Quiz de 3 perguntas ----------
 // Não pode ser <form>: o entre.js usa o primeiro formulário da página como cadastro.
 const quiz=um('#perguntas'), passos=todos('fieldset',quiz), achou=um('#achou'), voltar=um('#qVoltar'), texto=um('#qPasso');
-const MENSAL={Start:69,Pro:99,Max:149}, ATE5='O Start vai só até 5 pessoas por dia. Por R$\u00a01 a mais por dia, o Pro vai até 20 e deixa espaço para o movimento crescer.';
+const MENSAL={Start:69,Pro:99,Max:199}, ATE5='O Start vai só até 5 pessoas por dia. Por R$\u00a01 a mais por dia, o Pro vai até 10 e deixa espaço para o movimento crescer.';
 let atual=0;
 function mostra(n,foco){
  atual=n;
@@ -257,15 +257,15 @@ function mostra(n,foco){
 }
 function resultado(){
  const [volume,aviso,ajuda]=passos.map(f=>f.querySelector(':checked').value).map((v,i)=>i?v==='sim':+v);
- const nome=aviso||ajuda||volume===33?'Max':'Pro';
+ const nome=aviso||ajuda||volume===16?'Max':'Pro';
  const motivos=[];
- if(volume===33)motivos.push('dá conta de cerca de 33 pessoas por dia');
+ if(volume===16)motivos.push('dá conta de cerca de 16 pessoas por dia');
  if(aviso)motivos.push('é o único com notificação no celular e resumo às\u00a020h');
  if(ajuda)motivos.push('inclui a configuração por chamada');
  um('#qNome').textContent=nome;um('#qPreco').textContent=reais(MENSAL[nome])+'/mês';
  um('#qPorque').textContent=nome==='Max'
   ?'O Max '+motivos.join(motivos.length===3?', ':' e ').replace(/, (?=[^,]*$)/,' e ')+'.'
-  :volume===5?ATE5:'São 600 conversas por mês, o bastante para cerca de 20 pessoas por dia.';
+  :volume===5?ATE5:'São 300 conversas por mês, o bastante para cerca de 10 pessoas por dia.';
  // Quando o quiz indica o Pro, o Max aparece logo abaixo. Quem recebe pouca gente também vê o Start
  um('#qSubir').hidden=nome==='Max';um('#qStart').hidden=nome==='Max'||volume!==5;
  const ir=um('#qIr');ir.dataset.plan=nome;
@@ -294,8 +294,8 @@ const caixa=um('dialog'), opcoes=todos('.qualPlano input'), depois=um('#depois')
 function mostraPreco(){
  const p=opcoes.find(i=>i.checked).dataset.plan;
  // O teste começa no plano marcado aqui. O cartão só entra depois, no app, se a pessoa quiser assinar
- depois.textContent=p==='Max'?'Sem cartão. Com o Max, você testa tudo. Se assinar depois, são '+reais(149)+' por mês.'
-  :p==='Start'?'Sem cartão. Se assinar depois, são '+reais(69)+' por mês. Por R$\u00a01 a mais por dia, o Pro tem 4 vezes mais conversas.'
+ depois.textContent=p==='Max'?'Sem cartão. Com o Max, você testa tudo. Se assinar depois, são '+reais(199)+' por mês.'
+  :p==='Start'?'Sem cartão. Se assinar depois, são '+reais(69)+' por mês. Por R$\u00a01 a mais por dia, o Pro tem o dobro de conversas.'
   :'Sem cartão. Se assinar depois, são '+reais(MENSAL[p])+' por mês. Notificação no celular e resumo das 20h só entram no Max.';
 }
 opcoes.forEach(i=>i.addEventListener('change',mostraPreco));

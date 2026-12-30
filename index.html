@@ -25,15 +25,15 @@
 <link rel="preload" href="v5/gabarito.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="v5/celular.webp" as="image" type="image/webp" media="(max-width:760px)" fetchpriority="high">
 <script>document.documentElement.classList.add('js')</script>
-<link rel="stylesheet" href="v5/site.css?v=20261228a">
+<link rel="stylesheet" href="v5/site.css?v=20261231a">
 <link rel="stylesheet" href="v5/ousado.css?v=20261225x">
 <!-- Cadastro ligado, igual ao que está no ar. Ele só cria conta em useentre.com.br; em outro endereço, a janela leva para lá -->
 <script>window.ENTRE_SIGNUP_READY=true;</script>
 <script>try{localStorage.removeItem('entre-preview-v4')}catch(e){}</script>
-<script defer src="v4/entre.js?v=20261230a"></script>
-<script defer src="v5/pagina.js?v=20261225v"></script>
+<script defer src="v4/entre.js?v=20261231a"></script>
+<script defer src="v5/pagina.js?v=20261231a"></script>
 <script defer src="v5/ousado.js?v=20261225x"></script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Entre","url":"https://useentre.com.br/","applicationCategory":"BusinessApplication","operatingSystem":"Web","inLanguage":"pt-BR","description":"Secretária com IA que atende no WhatsApp e marca o horário para quem trabalha com hora marcada.","offers":[{"@type":"Offer","name":"Start","description":"Por mês, com 150 conversas","price":"69","priceCurrency":"BRL"},{"@type":"Offer","name":"Pro","description":"Por mês, com 600 conversas","price":"99","priceCurrency":"BRL"},{"@type":"Offer","name":"Max","description":"Por mês, com 1.000 conversas","price":"149","priceCurrency":"BRL"}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Entre","url":"https://useentre.com.br/","applicationCategory":"BusinessApplication","operatingSystem":"Web","inLanguage":"pt-BR","description":"Secretária com IA que atende no WhatsApp e marca o horário para quem trabalha com hora marcada.","offers":[{"@type":"Offer","name":"Start","description":"Por mês, com 150 conversas","price":"69","priceCurrency":"BRL"},{"@type":"Offer","name":"Pro","description":"Por mês, com 300 conversas","price":"99","priceCurrency":"BRL"},{"@type":"Offer","name":"Max","description":"Por mês, com 500 conversas","price":"199","priceCurrency":"BRL"}]}</script>
 </head>
 <body>
 <svg style="display:none" aria-hidden="true"><defs>
@@ -61,7 +61,7 @@
 <p class="soPc">Secretária com IA para salão, barbearia, clínica e quem atende com hora marcada. Ela responde no WhatsApp e marca o horário.</p>
 <p class="soCel">Secretária com IA no WhatsApp para salão, barbearia, clínica e quem atende com hora marcada.</p>
 <div class="row"><button class="btn gold" data-plan="">Testar 7 dias grátis</button><a class="verPlanos" href="#planos">Ver os planos</a></div>
-<p class="cost"><b>Sem cartão.</b> Depois, <a href="#planos">a partir de R$&nbsp;69/mês.</a></p>
+<p class="cost"><b>Sem cartão.</b> Depois, <a href="#planos">a partir de R$&nbsp;69/mês.</a> Mensagens do&nbsp;WhatsApp incluídas.</p>
 </div>
 <h2 class="soCel tDemo">Veja ela atendendo a Lívia</h2>
 <div id="demo" role="region" aria-label="Demonstração: do WhatsApp para a agenda">
@@ -206,11 +206,11 @@
 <p class="maxTopo">O plano completo</p>
 <h3>Max</h3>
 <p class="maxFrase">Tudo o que o Start e o Pro têm, com o celular avisando você.</p>
-<div class="maxCompra"><div class="price"><span data-conta="149" data-antes="R$&nbsp;">R$&nbsp;149</span><small>/mês</small></div>
+<div class="maxCompra"><div class="price"><span data-conta="199" data-antes="R$&nbsp;">R$&nbsp;199</span><small>/mês</small></div>
 <div class="maxBotao"><button class="btn" data-plan="Max">Testar o Max</button><p class="risk">7 dias grátis, sem cartão</p></div></div>
-<div class="maxFone" aria-hidden="true"><img src="v5/tela-7.webp" width="780" height="1688" alt="" loading="lazy"></div>
+<div class="maxFone" aria-hidden="true"><img src="v5/tela-7.webp?v=2" width="780" height="1688" alt="" loading="lazy"></div>
 <ul>
-<li style="--t:.5"><b>1.000</b><p>conversas por mês, cerca de 33&nbsp;pessoas por dia.</p></li>
+<li style="--t:.5"><b>500</b><p>conversas por mês, cerca de 16&nbsp;pessoas por dia.</p></li>
 <li style="--t:.65"><b>Aviso</b><p>Notificação no celular a cada pedido.<span class="soPc"> Você liga em cada aparelho e, no iPhone, com o app na tela de início.</span></p></li>
 <li style="--t:.8"><b>20h</b><p>Resumo do dia: atendimentos, soma dos preços e horários de amanhã.</p></li>
 <li style="--t:.95"><b>Chamada</b><p>A equipe do Entre configura o app junto com você.</p></li>
@@ -218,6 +218,7 @@
 </article>
 </div>
 <div class="resto">
+<p class="incluso"><svg aria-hidden="true"><use href="#sim"/></svg><span><b>Um preço só.</b> As mensagens do WhatsApp já estão incluídas.</span></p>
 <div class="calc" role="group" aria-labelledby="t-calc" data-cena>
 <div>
 <h3 id="t-calc">Quanto custa deixar cliente sem resposta?</h3>
@@ -230,9 +231,9 @@
 <div>
 <p class="soma"><b id="cTotal" data-conta="400" data-antes="R$&nbsp;">R$&nbsp;400</b> deixam de entrar em 4 semanas</p>
 <div class="barra" aria-hidden="true"><i id="cBarra" style="--q:1"></i></div>
-<p class="soma max1"><b>R$&nbsp;149</b> é o mês inteiro do Max</p>
-<div class="barra" aria-hidden="true"><i id="cBarraMax" style="--q:.37"></i></div>
-<p id="cPaga" role="status">3 atendimentos de R$&nbsp;50 já pagam o Max no mês.</p>
+<p class="soma max1"><b>R$&nbsp;199</b> é o mês inteiro do Max</p>
+<div class="barra" aria-hidden="true"><i id="cBarraMax" style="--q:.5"></i></div>
+<p id="cPaga" role="status">4 atendimentos de R$&nbsp;50 já pagam o Max no mês.</p>
 <p class="fine">Conta feita com os números que você colocar. Não é promessa de resultado.</p>
 </div>
 </div>
@@ -240,22 +241,22 @@
 <article class="pro" data-cena>
 <div class="proTexto">
 <h3>Pro</h3>
-<p class="proFrase">4 vezes mais conversas que o Start por R$&nbsp;1 a mais por dia</p>
-<p class="proQtd"><b data-conta="600">600</b> conversas por mês. No Start são 150.</p>
+<p class="proFrase">O dobro de conversas do Start por R$&nbsp;1 a mais por dia</p>
+<p class="proQtd"><b data-conta="300">300</b> conversas por mês. No Start são 150.</p>
 <div class="proCompra"><div class="price">R$&nbsp;99<small>/mês</small></div>
 <div><button class="btn gold" data-plan="Pro">Testar o Pro</button><p class="risk">7 dias grátis, sem cartão</p></div></div>
 </div>
 <div class="mes" data-cena role="group" aria-label="Quanto tempo cada plano dura no mês">
 <label for="cDia"><span>Quantas pessoas chamam você por dia?</span><output id="oDia" aria-live="off">10</output></label>
-<input type="range" id="cDia" min="3" max="33" value="10" aria-valuetext="10 pessoas por dia">
+<input type="range" id="cDia" min="3" max="16" value="10" aria-valuetext="10 pessoas por dia">
 <div class="folhas" aria-hidden="true">
-<div class="folha" data-conversas="600"><p><b>Pro</b><span class="ate">Vai até o fim do mês</span></p><div class="dias"></div></div>
+<div class="folha" data-conversas="300"><p><b>Pro</b><span class="ate">Vai até o fim do mês</span></p><div class="dias"></div></div>
 <div class="folha start" data-conversas="150"><p><b>Start</b><span class="ate">Acaba no dia 15</span></p><div class="dias"></div><span class="oi">Oi, tem horário?</span><span class="oi dois">Alguém aí?</span></div>
 </div>
 <p id="cMes" role="status">Com 10 pessoas por dia, as conversas do Start acabam no dia 15. Depois disso, gente nova fica no app esperando você responder.</p>
 <p class="fine">Conta de 30 dias, com o mesmo movimento todo dia. Quando o plano acaba, a secretária ainda atende 10% a mais. No dia 1, a contagem zera.</p>
 </div>
-<div class="proMax"><p>Notificação no celular e resumo das 20h só tem no Max, por R$&nbsp;1,67 a mais por dia que o Pro.</p><button type="button" data-plan="Max">Testar o Max</button></div>
+<div class="proMax"><p>Notificação no celular e resumo das 20h só tem no Max, por R$&nbsp;3,33 a mais por dia que o Pro.</p><button type="button" data-plan="Max">Testar o Max</button></div>
 </article>
 <div class="linhaStart"><h3>Start</h3><p class="price">R$&nbsp;69<small>/mês</small></p><p>150 conversas por mês, para até 5 pessoas por dia.</p><button type="button" data-plan="Start">Testar o Start</button></div>
 </div>
@@ -264,15 +265,15 @@
 <div class="conversa">
 <div class="contas" aria-hidden="true"><div class="grupo"><span>Oi!</span><span>Tem escova amanhã?</span><span>Às 15h</span><b>1 conversa</b></div><div class="grupo"><span>Quanto é o corte?</span><b>1 conversa</b></div></div>
 <div><h3>O que conta como conversa?</h3><p>Uma pessoa em um dia. A Helena mandou três mensagens hoje, o Rafael mandou uma: são duas conversas. A contagem zera no dia 1 de cada mês, e o app mostra quantas você já usou.</p></div>
-<img class="uso" src="v5/uso.webp" width="716" height="148" alt="No app: Plano Max, 214 de 1.000 conversas usadas neste mês." loading="lazy">
+<img class="uso" src="v5/uso.webp?v=2" width="716" height="142" alt="No app: Plano Max, 214 de 500 conversas usadas neste mês." loading="lazy">
 </div>
 <table><caption>Tudo o que cada plano tem</caption>
 <thead><tr><td></td><th scope="col">Max</th><th scope="col">Pro</th><th scope="col">Start</th></tr></thead>
 <tbody>
-<tr><th scope="row">Preço por mês</th><td>R$&nbsp;149</td><td>R$&nbsp;99</td><td>R$&nbsp;69</td></tr>
-<tr><th scope="row">Conversas por mês</th><td>1.000</td><td>600</td><td>150</td></tr>
-<tr><th scope="row">Pessoas por dia</th><td>33</td><td>20</td><td>5</td></tr>
-<tr><th scope="row">Preço por conversa</th><td>R$&nbsp;0,15</td><td>R$&nbsp;0,17</td><td>R$&nbsp;0,46</td></tr>
+<tr><th scope="row">Preço por mês</th><td>R$&nbsp;199</td><td>R$&nbsp;99</td><td>R$&nbsp;69</td></tr>
+<tr><th scope="row">Conversas por mês</th><td>500</td><td>300</td><td>150</td></tr>
+<tr><th scope="row">Mensagens do WhatsApp incluídas</th><td>4.000</td><td>2.400</td><td>1.200</td></tr>
+<tr><th scope="row">Pessoas por dia</th><td>16</td><td>10</td><td>5</td></tr>
 <tr class="igual"><th scope="row">Secretária no WhatsApp</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td></tr>
 <tr class="igual"><th scope="row">Agenda e pedidos no app</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td></tr>
 <tr class="igual"><th scope="row">Lista de espera</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td></tr>
@@ -284,7 +285,7 @@
 <tr><th scope="row">Configuração feita com você, por chamada</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="naoTem"><span class="so-leitor">Não tem</span></span></td><td><span class="naoTem"><span class="so-leitor">Não tem</span></span></td></tr>
 </tbody></table>
 <p class="soCel iguais"><b>Os três planos têm:</b> secretária no WhatsApp, agenda e pedidos no app, lista de espera, lembrete na véspera, link de agendamento e a equipe para conectar o número com você.</p>
-<p class="fine">Valor por dia: mensalidade dividida por 30. Pessoas por dia: conversas do mês divididas por 30. Preço por conversa: usando todas as do plano. O lembrete sai por volta das 18h da véspera, para horário confirmado e para quem já conversou no WhatsApp ou aceitou avisos no link.</p>
+<p class="fine">Valor por dia: mensalidade dividida por 30. Pessoas por dia: conversas do mês divididas por 30. Mensagens incluídas: respostas, confirmações, lembretes e o que você escreve pelo app, no mês. O lembrete sai por volta das 18h da véspera, para horário confirmado e para quem já conversou no WhatsApp ou aceitou avisos no link.</p>
 </div>
 </div>
 </div></section>
@@ -295,8 +296,8 @@
 <div id="perguntas" role="group" aria-labelledby="t-quiz"><div class="trilho" aria-hidden="true"><i></i><i></i><i></i></div>
 <fieldset data-passo="1"><legend>Quantas pessoas chamam no seu WhatsApp por dia?</legend>
 <label><input type="radio" name="volume" value="5"><span>Até 5</span></label>
-<label><input type="radio" name="volume" value="20"><span>De 6 a 20</span></label>
-<label><input type="radio" name="volume" value="33"><span>Mais de 20</span></label></fieldset>
+<label><input type="radio" name="volume" value="10"><span>De 6 a 10</span></label>
+<label><input type="radio" name="volume" value="16"><span>Mais de 10</span></label></fieldset>
 <fieldset data-passo="2"><legend>Quer notificação no celular e um resumo do dia às&nbsp;20h?</legend>
 <label><input type="radio" name="aviso" value="sim"><span>Quero</span></label>
 <label><input type="radio" name="aviso" value="nao"><span>Não, eu abro o app para ver</span></label></fieldset>
@@ -304,11 +305,11 @@
 <label><input type="radio" name="ajuda" value="sim"><span>Com a equipe do Entre, por chamada</span></label>
 <label><input type="radio" name="ajuda" value="nao"><span>Por minha conta, pelo app</span></label></fieldset>
 <div class="achou" id="achou" tabindex="-1" hidden>
-<p class="achouNome"><b id="qNome">Max</b> <span id="qPreco">R$&nbsp;149/mês</span></p>
+<p class="achouNome"><b id="qNome">Max</b> <span id="qPreco">R$&nbsp;199/mês</span></p>
 <p id="qPorque"></p>
 <button type="button" class="btn gold" id="qIr" data-plan="Max">Testar o Max</button>
 <p class="fine">7 dias grátis, sem cartão.</p>
-<div class="subir" id="qSubir" hidden><div><b>Por mais R$&nbsp;1,67 por dia, leve o Max.</b><p>Tem notificação no celular a cada pedido, resumo às&nbsp;20h e configuração feita com você, por chamada.</p></div><button type="button" class="btn vazio" data-plan="Max">Testar o Max</button></div>
+<div class="subir" id="qSubir" hidden><div><b>Por mais R$&nbsp;3,33 por dia, leve o Max.</b><p>Tem notificação no celular a cada pedido, resumo às&nbsp;20h e configuração feita com você, por chamada.</p></div><button type="button" class="btn vazio" data-plan="Max">Testar o Max</button></div>
 <button type="button" class="qStart" id="qStart" data-plan="Start" hidden>Prefiro o Start, R$&nbsp;69/mês</button>
 </div>
 <div class="quizPe"><span id="qPasso" role="status">Pergunta 1 de 3</span><button type="button" id="qVoltar" hidden>Voltar</button></div>
@@ -324,9 +325,10 @@
 <details><summary>E se ela responder errado?</summary><p>Ela é orientada a usar só os preços e horários que você cadastrou, e o que não sabe passa para você. Mesmo assim, é uma inteligência artificial e pode errar. Por isso o horário só vale depois que você confirma, a não ser que você ligue a confirmação automática. E dá para assumir a conversa quando quiser.</p></details>
 <details><summary>Meus clientes vão estranhar?</summary><p>Faça o teste no lugar deles: <a href="https://wa.me/551152960915?text=Oi%21%20Tem%20corte%20amanh%C3%A3%3F" target="_blank" rel="noopener noreferrer">mande uma mensagem para o salão de teste</a> e veja como ela fala. Por enquanto ela não ouve áudio: pede para a pessoa escrever.</p></details>
 <details><summary>Não tenho jeito com aplicativo. Consigo usar?</summary><p>A tela inicial mostra o que precisa de você: os pedidos para confirmar e as conversas que esperam resposta. Para começar, você cadastra seus serviços e horários, e a equipe do Entre conecta o número com você, em uns 15 minutos. No Max, a equipe também configura o resto com você, por chamada.</p></details>
-<details><summary>O valor compensa?</summary><p>Faça a conta com o seu preço. Cobrando R$&nbsp;50 por atendimento, três a mais no mês já pagam os R$&nbsp;149 do Max. Use os 7 dias grátis para ver quantos pedidos chegam por ela.</p></details>
+<details><summary>O valor compensa?</summary><p>Faça a conta com o seu preço. Cobrando R$&nbsp;50 por atendimento, quatro a mais no mês já pagam os R$&nbsp;199 do Max. Use os 7 dias grátis para ver quantos pedidos chegam por ela.</p></details>
 <details><summary>Preciso de outro número?</summary><p>Sim. Hoje a secretária precisa de um número de WhatsApp só para ela, e pode ser um chip pré-pago novo. Você pede a conexão no app e diz quando a equipe pode chamar. Ela conecta com você em uns 15 minutos. O seu WhatsApp continua igual no seu celular.</p></details>
-<details><summary>E se as conversas do mês acabarem?</summary><p>Ela ainda atende 10% além do limite. Depois disso, as conversas novas ficam no app para você responder, e o cliente não recebe resposta dela. A contagem zera no dia 1 de cada mês. Em Ajustes, o app mostra quantas você já usou. Quem já assina pode subir de plano: o limite novo vale na hora, e o valor novo vem na próxima cobrança.</p></details>
+<details><summary>Pago mais alguma coisa pelo WhatsApp?</summary><p>Não. Desde outubro de 2026 a Meta cobra por mensagem de quem usa o WhatsApp oficial para empresas. No número que a equipe do Entre conecta, isso já está no preço: 1.200 mensagens por mês no Start, 2.400 no Pro e 4.000 no Max.</p></details>
+<details><summary>E se as conversas do mês acabarem?</summary><p>Ela ainda atende 10% além do limite, se ainda houver mensagens no mês. Depois disso, as conversas novas ficam no app para você responder, e o cliente não recebe resposta dela. A contagem zera no dia 1 de cada mês. Em Ajustes, o app mostra quantas você já usou. Quem já assina pode subir de plano: o limite novo vale na hora, e o valor novo vem na próxima cobrança.</p></details>
 <details><summary>Como os avisos chegam até mim?</summary><p>Nos três planos, os pedidos e as conversas que precisam de você aparecem na tela inicial do app. Eles também podem chegar no seu WhatsApp, se você escreveu para o número da secretária nas últimas 24&nbsp;horas. No Max, chega ainda uma notificação no celular a cada pedido. Você liga em cada aparelho e, no iPhone, precisa colocar o app na tela de início.</p></details>
 <details><summary>Como eu pago? Tem fidelidade?</summary><p>Não tem fidelidade. A mensalidade é no cartão, pelo Mercado Pago. Você cancela pelo app quando quiser e usa até o fim do período que já pagou. Depois, seus dados ficam guardados por 30 dias.</p></details>
 <details><summary>Já uso outro sistema. Preciso trocar para testar?</summary><p>Não. Você pode testar o Entre por 7 dias e manter o seu. Só lembre que a secretária oferece os horários livres da agenda do Entre, então deixe essa agenda em dia durante o teste.</p></details>
@@ -344,7 +346,7 @@
 <p class="fine">Abre o WhatsApp. A mensagem só vai se você enviar.</p></div>
 </div></section>
 </main>
-<div class="fixa" role="region" aria-label="Testar o plano Max"><p><b>Max, R$&nbsp;149/mês</b>7 dias grátis, sem cartão</p><button class="btn gold" data-plan="Max">Testar o Max</button></div>
+<div class="fixa" role="region" aria-label="Testar o plano Max"><p><b>Max, R$&nbsp;199/mês</b>7 dias grátis, sem cartão</p><button class="btn gold" data-plan="Max">Testar o Max</button></div>
 <footer><div class="wrap"><a class="brand" href="#topo"><img src="icon.svg" alt="" width="40" height="40">Entre</a><div class="row"><a href="/guias/">Guias</a><a href="/ajuda/">Ajuda</a><a href="https://useentre.com.br/termos.html">Termos de uso</a><a href="https://useentre.com.br/privacidade.html">Privacidade</a><a href="https://useentre.com.br/app/">Entrar</a></div>
 <div class="ramos" role="navigation" aria-label="Entre para o seu ramo"><p>Entre para o seu ramo</p><div class="row"><a href="/barbearia/">Barbearia</a><a href="/salao-de-beleza/">Salão de beleza</a><a href="/manicure/">Manicure</a><a href="/estetica/">Estética</a><a href="/sobrancelha-e-cilios/">Sobrancelha e cílios</a><a href="/pet-shop/">Pet shop</a><a href="/tatuagem/">Tatuagem</a><a href="/massagem/">Massagem</a><a href="/podologia/">Podologia</a><a href="/clinica/">Clínica</a></div></div></div></footer>
 
@@ -355,7 +357,7 @@
 <p id="plan"></p>
 <form method="dialog" id="cadastro">
 <fieldset class="qualPlano"><legend>Qual plano você quer testar?</legend>
-<label><input type="radio" name="plano" data-plan="Max" checked><span><b>Max</b>R$&nbsp;149<small>recomendado</small></span></label>
+<label><input type="radio" name="plano" data-plan="Max" checked><span><b>Max</b>R$&nbsp;199<small>recomendado</small></span></label>
 <label><input type="radio" name="plano" data-plan="Pro"><span><b>Pro</b>R$&nbsp;99</span></label>
 <label><input type="radio" name="plano" data-plan="Start"><span><b>Start</b>R$&nbsp;69</span></label></fieldset>
 <p class="fine" id="depois" role="status"></p>
