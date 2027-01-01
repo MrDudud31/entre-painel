@@ -39,11 +39,11 @@ cenaPronta();celular.addEventListener('change',cenaPronta);
 // Celular: a barra do navegador combina com a foto enquanto ela está na tela
 if(temOlho)new IntersectionObserver(([e])=>{um('meta[name=theme-color][media]').content=e.isIntersecting?'#07130d':'#fdfbf6'}).observe(um('.foto'));
 
-// Celular: a barra do Max aparece depois da tela inicial e some onde já existe um botão de plano à vista
+// Celular: a barra do Pro aparece depois da tela inicial e some onde já existe um botão de plano à vista
 if(temOlho){
  const aVista=new Set(), barra=um('.fixa');
  const vigiaBarra=new IntersectionObserver(l=>{l.forEach(e=>aVista[e.isIntersecting?'add':'delete'](e.target));barra.classList.toggle('sobe',aVista.size===0)});
- ['.introMain','.max','.menores','#quiz','.end','footer'].forEach(s=>vigiaBarra.observe(um(s)));
+ ['.introMain','.fichario','.max','.menores','#quiz','.end','footer'].forEach(s=>vigiaBarra.observe(um(s)));
 }
 
 // ---------- Vídeo ----------
@@ -178,15 +178,17 @@ if(temOlho&&!parado.matches){
 }
 
 // ---------- Planos ----------
-// A conta usa só os números que a pessoa escolhe
-const cPreco=um('#cPreco'), cPerde=um('#cPerde'), total=um('#cTotal'), paga=um('#cPaga');
+// A conta usa só os números que a pessoa escolhe. No celular ela é com o Pro, a aba que já vem aberta; no computador, com o Max
+const cPreco=um('#cPreco'), cPerde=um('#cPerde'), total=um('#cTotal'), paga=um('#cPaga'), doPlano=um('.max1');
 function calcula(){
- const preco=+cPreco.value, soma=preco*cPerde.value*4, maior=Math.max(soma,199), n=Math.ceil(199/preco);
+ const [plano,mes]=celular.matches?['Pro',149]:['Max',229];
+ const preco=+cPreco.value, soma=preco*cPerde.value*4, maior=Math.max(soma,mes), n=Math.ceil(mes/preco);
  um('#oPreco').textContent=reais(preco);um('#oPerde').textContent=cPerde.value;
  cPreco.setAttribute('aria-valuetext',preco+' reais');
  total.vez=(total.vez||0)+1;total.dataset.conta=soma;total.textContent=reais(soma);
- um('#cBarra').style.setProperty('--q',soma/maior);um('#cBarraMax').style.setProperty('--q',199/maior);
- const frase=n===1?'1 atendimento de '+reais(preco)+' já paga o Max no mês.':n+' atendimentos de '+reais(preco)+' já pagam o Max no mês.';
+ um('#cBarra').style.setProperty('--q',soma/maior);um('#cBarraMax').style.setProperty('--q',mes/maior);
+ doPlano.firstChild.textContent=reais(mes);doPlano.lastChild.data=' é o mês inteiro do '+plano;
+ const frase=n===1?'1 atendimento de '+reais(preco)+' já paga o '+plano+' no mês.':n+' atendimentos de '+reais(preco)+' já pagam o '+plano+' no mês.';
  if(paga.textContent!==frase)paga.textContent=frase;
 }
 function desliza(i,muda){
@@ -207,6 +209,7 @@ function desliza(i,muda){
  i.addEventListener('pointercancel',()=>{x0=null;poe(antes)});
 }
 [cPreco,cPerde].forEach(i=>desliza(i,calcula));
+if(celular.matches)calcula();celular.addEventListener('change',calcula);
 
 // Pro e Start: quanto dura cada plano em um mês de 30 dias, com o mesmo movimento todo dia
 const cDia=um('#cDia'), folhas=todos('.folha'), cMes=um('#cMes');
@@ -225,12 +228,71 @@ function mede(){
   return fim;
  });
  const com='Com '+n+' pessoas por dia, ';
- const frase=!start?com+'o Start também chega ao fim do mês. No Pro ainda sobram '+(300-30*n)+' conversas para quando o movimento crescer.'
+ const frase=!start?com+'o Start também chega ao fim do mês. No Pro ainda sobram '+(250-30*n)+' conversas para quando o movimento crescer.'
   :!pro?com+'as conversas do Start acabam no dia '+start+'. Depois disso, gente nova fica no app esperando você responder.'
   :com+'até o Pro acaba antes, no dia '+pro+'. O Max vai até o fim do mês.';
  if(cMes.textContent!==frase)cMes.textContent=frase;
 }
 desliza(cDia,()=>{um('.mes').classList.add('mexido');mede()});mede();
+// Planos no celular: três abas e três fichas lado a lado. Dá para tocar na aba, usar as setas do teclado ou arrastar a ficha com o dedo.
+// Do tablet para cima esta parte fica escondida
+const abas=todos('.aba'), fichas=abas.map(a=>um('#'+a.getAttribute('aria-controls'))), trilho=um('.fichas');
+let aberta=0, parou, largo=0, girou;
+// Só a ficha aberta recebe foco e leitor de tela. Espera a ficha parar, para não cortar o gesto no meio
+const soltaAsOutras=()=>fichas.forEach((f,n)=>f.inert=n!==aberta);
+function marcaAba(n){aberta=n;abas.forEach((a,k)=>{a.setAttribute('aria-selected',k===n);a.tabIndex=k===n?0:-1})}
+// A aba sobe junto com o dedo: quanto mais perto está a ficha dela, mais alta ela fica
+function acompanhaDedo(){
+ const folha=trilho.clientWidth;if(!folha||folha!==largo||girou)return;
+ const onde=trilho.scrollLeft/folha;
+ abas.forEach((a,n)=>{
+  const perto=Math.max(0,1-Math.abs(onde-n));
+  a.style.transform=`translateY(${(8-perto*8).toFixed(2)}px)`;a.style.zIndex=perto>.7?2:0;a.style.setProperty('--junta',Math.max(0,(perto-.7)/.3).toFixed(2));
+ });
+ const n=Math.min(abas.length-1,Math.max(0,Math.round(onde)));if(n!==aberta)marcaAba(n);
+ clearTimeout(parou);parou=setTimeout(soltaAsOutras,140);
+}
+const vaiPara=(n,desliza)=>trilho.scrollTo({left:n*trilho.clientWidth,behavior:desliza&&!parado.matches?'smooth':'auto'});
+trilho.addEventListener('scroll',acompanhaDedo,{passive:true});
+abas.forEach((a,i)=>{
+ a.onclick=()=>vaiPara(i,true);
+ a.onkeydown=e=>{
+  const vai={ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:abas.length-1}[e.key];
+  if(vai===undefined)return;
+  const n=(vai+abas.length)%abas.length;
+  e.preventDefault();marcaAba(n);abas[n].focus({preventScroll:true});vaiPara(n);
+ };
+});
+// "Ver o Max" e "Ver o Pro" trocam de ficha e voltam ao começo dela
+todos('[data-ver]').forEach(b=>b.onclick=()=>{const n=abas.findIndex(a=>a.id===b.dataset.ver);vaiPara(n,true);abas[n].focus({preventScroll:true});um('.fichario').scrollIntoView()});
+// O aparelho girou: a ficha aberta continua aberta. O navegador também tenta encaixar uma por conta própria, então confere de novo logo depois
+new ResizeObserver(()=>{
+ const agora=trilho.clientWidth;if(agora===largo)return;
+ largo=agora;clearTimeout(girou);girou=0;if(!agora)return;
+ vaiPara(aberta);girou=setTimeout(()=>{vaiPara(aberta);girou=0;acompanhaDedo()},140);
+}).observe(trilho);
+marcaAba(0);acompanhaDedo();soltaAsOutras();
+// Uma vez só, depois da cena: a ficha dá um passinho para o lado e mostra que tem outra ali
+if(temOlho&&!parado.matches){
+ let mexeuNela=false;['pointerdown','keydown'].forEach(t=>um('.fichario').addEventListener(t,()=>{mexeuNela=true},{once:true,passive:true}));
+ const convite=new IntersectionObserver(([e])=>{
+  if(!e.isIntersecting)return;convite.disconnect();
+  setTimeout(()=>{if(!mexeuNela&&celular.matches&&trilho.scrollLeft===0)fichas.forEach(f=>f.animate([{transform:'none',easing:'cubic-bezier(.22,1,.36,1)'},{transform:'translateX(-38px)',offset:.45,easing:'cubic-bezier(.77,0,.175,1)'},{transform:'none'}],900))},3300);
+ },{threshold:.7});
+ convite.observe(fichas[0].querySelector('.cenario'));
+}
+// No celular a conta do prejuízo vem antes dos planos. No computador ela fica onde sempre esteve
+const calculadora=um('.calc'), vizinha=calculadora.nextElementSibling, perda=um('.perda');
+function poeCalculadora(){
+ if(celular.matches)perda.firstElementChild.append(calculadora);else vizinha.before(calculadora);
+ perda.classList.toggle('com',celular.matches);
+}
+poeCalculadora();celular.addEventListener('change',poeCalculadora);
+// iPhone: só com um ouvinte de toque na página o botão responde enquanto o dedo está nele
+addEventListener('touchstart',()=>{},{passive:true});
+// O nome da seção, para leitor de tela, é o título que está aparecendo
+const tituloDosPlanos=()=>um('#planos').setAttribute('aria-labelledby',celular.matches?'t-planosCel':'t-planos');
+tituloDosPlanos();celular.addEventListener('change',tituloDosPlanos);
 const compara=um('.compara');
 compara.onclick=()=>compara.setAttribute('aria-expanded',um('#tudo').classList.toggle('aberto'));
 const maisDuvidas=um('.maisDuvidas');
@@ -242,7 +304,7 @@ maisDuvidas.onclick=()=>{
 // ---------- Quiz de 3 perguntas ----------
 // Não pode ser <form>: o entre.js usa o primeiro formulário da página como cadastro.
 const quiz=um('#perguntas'), passos=todos('fieldset',quiz), achou=um('#achou'), voltar=um('#qVoltar'), texto=um('#qPasso');
-const MENSAL={Start:69,Pro:99,Max:199}, ATE5='O Start vai só até 5 pessoas por dia. Por R$\u00a01 a mais por dia, o Pro vai até 10 e deixa espaço para o movimento crescer.';
+const MENSAL={Start:79,Pro:149,Max:229}, ATE3='O Start vai só até 3 pessoas por dia. Por R$\u00a02,33 a mais por dia, o Pro vai até 8 e avisa cada pedido no seu celular.';
 let atual=0;
 function mostra(n,foco){
  atual=n;
@@ -257,17 +319,17 @@ function mostra(n,foco){
 }
 function resultado(){
  const [volume,aviso,ajuda]=passos.map(f=>f.querySelector(':checked').value).map((v,i)=>i?v==='sim':+v);
- const nome=aviso||ajuda||volume===16?'Max':'Pro';
+ const nome=ajuda||volume===16?'Max':'Pro';
  const motivos=[];
  if(volume===16)motivos.push('dá conta de cerca de 16 pessoas por dia');
- if(aviso)motivos.push('é o único com notificação no celular e resumo às\u00a020h');
+ if(aviso)motivos.push('manda notificação no celular a cada pedido');
  if(ajuda)motivos.push('inclui a configuração por chamada');
  um('#qNome').textContent=nome;um('#qPreco').textContent=reais(MENSAL[nome])+'/mês';
  um('#qPorque').textContent=nome==='Max'
   ?'O Max '+motivos.join(motivos.length===3?', ':' e ').replace(/, (?=[^,]*$)/,' e ')+'.'
-  :volume===5?ATE5:'São 300 conversas por mês, o bastante para cerca de 10 pessoas por dia.';
+  :volume===3?ATE3:'São 250 conversas por mês, o bastante para cerca de 8 pessoas por dia'+(aviso?', e o celular avisa cada pedido.':'.');
  // Quando o quiz indica o Pro, o Max aparece logo abaixo. Quem recebe pouca gente também vê o Start
- um('#qSubir').hidden=nome==='Max';um('#qStart').hidden=nome==='Max'||volume!==5;
+ um('#qSubir').hidden=nome==='Max';um('#qStart').hidden=nome==='Max'||volume!==3;
  const ir=um('#qIr');ir.dataset.plan=nome;
  if(ir.textContent!=='Abrir meu teste')ir.textContent='Testar o '+nome;
 }
@@ -294,9 +356,9 @@ const caixa=um('dialog'), opcoes=todos('.qualPlano input'), depois=um('#depois')
 function mostraPreco(){
  const p=opcoes.find(i=>i.checked).dataset.plan;
  // O teste começa no plano marcado aqui. O cartão só entra depois, no app, se a pessoa quiser assinar
- depois.textContent=p==='Max'?'Sem cartão. Com o Max, você testa tudo. Se assinar depois, são '+reais(199)+' por mês.'
-  :p==='Start'?'Sem cartão. Se assinar depois, são '+reais(69)+' por mês. Por R$\u00a01 a mais por dia, o Pro tem o dobro de conversas.'
-  :'Sem cartão. Se assinar depois, são '+reais(MENSAL[p])+' por mês. Notificação no celular e resumo das 20h só entram no Max.';
+ depois.textContent=p==='Max'?'Sem cartão. Com o Max, você testa tudo. Se assinar depois, são '+reais(229)+' por mês.'
+  :p==='Start'?'Sem cartão. Se assinar depois, são '+reais(79)+' por mês. Por R$\u00a02,33 a mais por dia, o Pro tem 250 conversas e avisa no celular.'
+  :'Sem cartão. Se assinar depois, são '+reais(MENSAL[p])+' por mês.'+(celular.matches?'':' A equipe toda no app e o resumo das 20h só entram no Max.');
 }
 opcoes.forEach(i=>i.addEventListener('change',mostraPreco));
 // Fora de useentre.com.br não dá para criar conta: em vez do formulário, a janela leva para o site oficial
@@ -330,6 +392,9 @@ new MutationObserver(()=>{
  resposta.classList.toggle('deuErro',/^(Não|Informe|Este|Esse|A senha|Espere)/.test(resposta.textContent));
  if(resposta.textContent)caixa.scrollTop=caixa.scrollHeight;
 }).observe(resposta,{childList:true});
+// No celular, o botão que não diz o plano ("Testar 7 dias grátis") abre o cadastro com o Pro marcado, a aba que já vem aberta. No computador continua no Max
+const semPlano=todos('[data-plan=""]'), planoGeral=()=>semPlano.forEach(b=>b.dataset.plan=celular.matches?'Pro':'');
+planoGeral();celular.addEventListener('change',planoGeral);
 // As páginas por ramo, os guias e a ajuda mandam para /#criar-conta: o cadastro já abre. O endereço volta ao normal para não reabrir sozinho
 function pedeConta(){if(location.hash!=='#criar-conta')return;history.replaceState(null,'',location.pathname+location.search);um('.introMain [data-plan]').click()}
 pedeConta();addEventListener('hashchange',pedeConta);

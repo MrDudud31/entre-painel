@@ -2052,6 +2052,21 @@ html .card.bill-card.warm { background: #FFF6EC; border-color: #F7C99B; }
 .plan-opt .po-price { font-size: 24px; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; }
 .plan-opt .po-price small { font-size: 14px; font-weight: 600; color: var(--muted, #5B6B64); }
 .plan-opt small { font-size: 14px; color: var(--muted, #5B6B64); }
+.pay-tit { margin: 18px 0 0; font-weight: 800; }
+.pay-how { grid-template-columns: 1fr 1fr; }
+.pay-how .po-in { height: 100%; box-sizing: border-box; padding: 14px 38px 14px 14px; align-content: start; }
+.pay-how .po-in::after { right: 12px; top: 14px; }
+.pix-valor { display: grid; gap: 2px; margin: 4px 0 16px; text-align: center; }
+.pix-valor b { font-size: 34px; font-weight: 800; letter-spacing: -.02em; }
+.pix-valor small { font-size: 15px; color: var(--muted, #5B6B64); }
+.pix-qr { margin: 14px 0; text-align: center; }
+.pix-qr summary { min-height: 44px; display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--brand, #1F7A57); cursor: pointer; }
+.pix-qr img { display: block; margin: 8px auto 0; padding: 12px; border-radius: 18px; background: #fff; max-width: 100%; height: auto; }
+.pix-espera { display: flex; align-items: center; gap: 12px; margin: 16px 0; padding: 14px 16px; border-radius: 18px; background: rgba(31,122,87,.1); font-weight: 600; }
+.pix-espera i { flex: none; width: 12px; height: 12px; border-radius: 50%; background: #34C77B; animation: pixPulsa 1.4s ease-in-out infinite; }
+@keyframes pixPulsa { 50% { opacity: .3; transform: scale(.7); } }
+@media (prefers-reduced-motion: reduce) { .pix-espera i { animation: none; } }
+@media (max-width: 340px) { .pay-how { grid-template-columns: 1fr; } }
 html .card.bill-card.dark h3 { color: #fff; }
 html .card.bill-card.warm h3 { color: #2A1806; }
 :root[data-mode="dark"] .card.bill-card.warm h3 { color: #FFE9D2; }

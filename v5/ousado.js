@@ -30,7 +30,7 @@ function chuva(){
   const b=peca('div','gota',camada);b.textContent=FALAS[i%FALAS.length];
   // Ninguém passa por cima do texto: no computador vêm da direita, no celular vêm de cima
   const lado=(celular.matches?-Math.PI+(i*.37%1)*Math.PI:((i*.37%1)-.5)*Math.PI*1.1), longe=Math.max(L,H)*.75, perto=Math.min(L,H)*(celular.matches?.34:.42);
-  const x0=L/2+Math.cos(lado)*longe, y0=H/2+Math.sin(lado)*longe, x1=entre(celular.matches?80:A.left-P.left+90,cx+Math.cos(lado*1.8)*perto*sorte(.7,1.25),L-90), y1=entre(40,cy+Math.sin(lado*1.8)*perto*sorte(.6,.95),celular.matches?A.bottom-P.top-90:H), giro=sorte(-38,38);
+  const x0=L/2+Math.cos(lado)*longe, y0=H/2+Math.sin(lado)*longe, x1=entre(celular.matches?80:A.left-P.left+90,cx+Math.cos(lado*1.8)*perto*sorte(.7,1.25),L-90), y1=entre(celular.matches?92:40,cy+Math.sin(lado*1.8)*perto*sorte(.6,.95),celular.matches?A.bottom-P.top-90:H), giro=sorte(-38,38);
   const em=(x,y,z,r)=>`translate(${x}px,${y}px) translate(-50%,-50%) scale(${z}) rotate(${r}deg)`;
   b.animate([
    {transform:em(x0,y0,2.4,giro),opacity:0,easing:'cubic-bezier(.16,.8,.3,1)'},
@@ -226,6 +226,7 @@ if(liga('mascote')){
   ['.stage',()=>celular.matches?um('#demo'):um('.agenda'),.5,(r,tam)=>1+tam*.43/r.height,164,74,()=>engoliu,[.9,-.01],true],
   ['#comparar',()=>um('.fones'),.5,0,124,74,null,[.5,.88]],
   ['#como',()=>celular.matches?um('.guia'):um('.fone'),.9,abaixo('#t-como',0,.3),122,80,null,[.88,.03]],
+  ['.planosCel',()=>um('.chegada h2'),.94,0,0,72,null,[.94,r=>innerWidth<340||r.height<50?-32/r.height:1-18/r.height]],
   ['.max',()=>todos('.max .letra')[1]||um('.max h3'),celular.matches?1.1:.5,.27,190,86,()=>maxPronto],
   ['.pro',()=>um('.pro h3'),.76,.55,140,88,null,[.8,.5],true],
   ['.resto',()=>um('.calc'),.93,0,120,0],
@@ -236,7 +237,7 @@ if(liga('mascote')){
  const secoes=POUSOS.map(p=>um(p[0]));
  let x=innerWidth/2,y=-300,vx=0,vy=0,t=0,vt=0,atual=-1,rodando=false,antes=0,sumido=true;
  const alvo=()=>{
-  const meio=innerHeight*.55;let i=secoes.findIndex(s=>{const r=s.getBoundingClientRect();const a=r.height?r:s.firstElementChild.getBoundingClientRect();return a.top<=meio&&(r.height?r.bottom:um('.compara').getBoundingClientRect().bottom)>meio});
+  const meio=innerHeight*.55;let i=secoes.findIndex(s=>{const r=s.getBoundingClientRect();const a=r.height?r:s.firstElementChild.getBoundingClientRect();return a.height&&a.top<=meio&&(r.height?r.bottom:um('.compara').getBoundingClientRect().bottom)>meio});
   const naDor=dor.getBoundingClientRect();if(naDor.height&&naDor.top<=meio&&naDor.bottom>meio)i=-2;
   if(i<0||(POUSOS[i][6]&&!POUSOS[i][6]()))return {i,some:true};
   const p=POUSOS[i], cel=celular.matches, tam=(cel?p[5]:p[4])*(cel?1:entre(.72,innerWidth/1440,1.15)), r=p[1]().getBoundingClientRect(), coluna=cel&&p[7]?p[7][0]:p[2], fx=typeof coluna==='function'?coluna(r,tam):coluna, lugar=cel&&p[7]?p[7][1]:p[3], fy=typeof lugar==='function'?lugar(r,tam):lugar;
