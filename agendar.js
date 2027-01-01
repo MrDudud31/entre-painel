@@ -316,7 +316,7 @@
       </section>
       ${I.servicos.length ? `<div class="ag2-facts">
         <div class="ag2-fact c-mint"><b>${I.servicos.length}</b><small>${I.servicos.length > 1 ? 'serviços' : 'serviço'}</small></div>
-        ${min != null ? `<div class="ag2-fact c-sun"><small>a partir de</small><b>${esc(priceShort(min))}</b></div>` : ''}
+        ${min != null ? `<div class="ag2-fact c-sun"><small>a partir de</small><b${priceShort(min).length > 7 ? ' style="font-size:17px"' : ''}>${esc(priceShort(min).replace(' ', '\u00a0'))}</b></div>` : ''}
         <div class="ag2-fact c-navy"><b>${n.confirma_sozinho ? 'Na hora' : 'WhatsApp'}</b><small>${n.confirma_sozinho ? 'o horário já fica marcado' : 'confirma por lá'}</small></div>
       </div>` : ''}
       ${(n.galeria || []).length ? `<section class="ag2-gal" aria-label="Nossos trabalhos"><h2>Nossos trabalhos</h2>

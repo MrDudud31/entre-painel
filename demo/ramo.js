@@ -1,4 +1,4 @@
-/* Demonstração com a cara do ramo (25/12): demo/?ramo=barbearia, manicure, pet-shop, estetica ou sobrancelha-e-cilios.
+/* Demonstração com a cara do ramo (25/12): demo/?ramo=barbearia, manicure, pet-shop, estetica, sobrancelha-e-cilios, clinica, massagem, podologia ou tatuagem (os quatro últimos em 01/01).
    Sem ?ramo, ou com um que não existe, não faz nada: abre o Studio Bela de sempre.
    Aqui ficam os dados; quem troca nome, equipe, serviços e horários é o personalizar.js, que roda logo depois.
    Tudo inventado: nomes, preços e conversas. Sem sinal por Pix e sem áudio, que ainda não podem ser anunciados. */
@@ -75,6 +75,58 @@
         [5, 'Fiz a extensão em outro lugar. Vocês fazem a manutenção mesmo assim?', 'Essa eu deixo com a Lena, que já foi avisada. Ela te responde por aqui em breve!'],
         [9, 'Quanto é o design com henna?', 'Design com henna sai R$ 60 e leva 45 minutos. Quer que eu veja um horário?', 'Quero sim, mas só depois do dia 5. Te chamo!'],
         [12, 'Vocês abrem domingo?', 'Abrimos sim, das 9h às 19h. Quer marcar?', 'Vou ver com a minha irmã e já falo']] },
+    clinica: {
+      perfil: { slug: 'clinica-vale-verde', nome: 'Clínica Vale Verde', dona: 'Marta', dona_art: 'a', tipo: 'clinica', endereco: 'Rua das Palmeiras, 120 · São Paulo',
+        equipe: [{ nome: 'Marta', art: 'a' }, { nome: 'Caio', art: 'o' }, { nome: 'Sofia', art: 'a' }],
+        servicos: [
+          { nome: 'Consulta de dermatologia', preco: 320, min: 45, retorno: 180, quem: ['Marta'] }, { nome: 'Consulta de nutrição', preco: 220, min: 60, retorno: 30, quem: ['Sofia'] }, { nome: 'Sessão de fisioterapia', preco: 130, min: 60, retorno: 7, quem: ['Caio'] },
+          { nome: 'Avaliação de fisioterapia', preco: 160, min: 60, retorno: 90, quem: ['Caio'] }, { nome: 'Retorno de nutrição', preco: 110, min: 30, retorno: 30, quem: ['Sofia'] }, { nome: 'Retorno de dermatologia', preco: 120, min: 30, retorno: 60, quem: ['Marta'] }],
+        destaque: { servico: 'Sessão de fisioterapia', com: 'Caio', hora: 14 } },
+      clientes: MULHERES, espera: 'Tatiane Reis', gasto: 'Lençóis e descartáveis', notas: { 0: 'Prefere o Caio, à tarde.', 5: 'Prefere ser chamada por mensagem.' }, tom: 'educada, calma e objetiva',
+      conversas: [
+        ['Oi! Tem horário amanhã à tarde pra fisioterapia?', 'Oi, Mariana! Clínica Vale Verde aqui. Amanhã tenho 14h com o Caio. Pode ser?', 'Pode sim!', 'Anotei: Sessão de fisioterapia amanhã às 14h com o Caio, R$ 130. A Marta confirma em breve.'],
+        [5, 'Saiu o resultado do meu exame. Posso mandar pra vocês olharem?', 'Essa eu deixo com a Marta, que já foi avisada. Ela te responde por aqui em breve.'],
+        [9, 'Quanto é a consulta com a nutricionista?', 'Consulta de nutrição sai R$ 220 e leva 1h. Quer que eu veja um horário?', 'Quero sim, mas só no mês que vem. Te chamo!'],
+        [12, 'Vocês abrem domingo?', 'Abrimos sim, das 9h às 19h. Quer marcar?', 'Vou ver minha escala e já falo']] },
+    massagem: {
+      perfil: { slug: 'casa-mare-mansa', nome: 'Casa Maré Mansa', dona: 'Teresa', dona_art: 'a', tipo: 'spa', endereco: 'Rua das Palmeiras, 120 · São Paulo',
+        equipe: [{ nome: 'Teresa', art: 'a' }, { nome: 'Davi', art: 'o' }, { nome: 'Lívia', art: 'a' }],
+        servicos: [
+          { nome: 'Massagem relaxante', preco: 140, min: 60, retorno: 30 }, { nome: 'Relaxante de 90 minutos', preco: 190, min: 90, retorno: 30 }, { nome: 'Quick massage', preco: 70, min: 30, retorno: 15 },
+          { nome: 'Drenagem linfática', preco: 150, min: 60, retorno: 7, quem: ['Teresa', 'Lívia'] }, { nome: 'Pedras quentes', preco: 200, min: 90, retorno: 30, quem: ['Teresa', 'Davi'] }, { nome: 'Reflexologia nos pés', preco: 90, min: 45, retorno: 15 }],
+        destaque: { servico: 'Massagem relaxante', com: 'Davi', hora: 14 } },
+      clientes: MULHERES, espera: 'Tatiane Reis', gasto: 'Óleos e toalhas', notas: { 0: 'Prefere o Davi. Pressão média.', 5: 'Gosta da sala mais quente.' }, tom: 'tranquila, educada e objetiva',
+      conversas: [
+        ['Oi! Tem horário amanhã à tarde pra massagem?', 'Oi, Mariana! Casa Maré Mansa aqui. Amanhã tenho 14h com o Davi. Pode ser?', 'Pode sim!', 'Anotei: Massagem relaxante amanhã às 14h com o Davi, R$ 140. A Teresa confirma em breve.'],
+        [5, 'Fiz uma cirurgia faz 20 dias. Já posso fazer drenagem?', 'Essa eu deixo com a Teresa, que já foi avisada. Ela te responde por aqui em breve.'],
+        [9, 'Quanto é a de pedras quentes?', 'Pedras quentes sai R$ 200 e leva 1h30. Quer que eu veja um horário?', 'Quero sim, mas só depois do dia 5. Te chamo!'],
+        [12, 'Vocês abrem domingo?', 'Abrimos sim, das 9h às 19h. Quer marcar?', 'Vou ver com a minha irmã e já falo']] },
+    podologia: {
+      perfil: { slug: 'passo-leve-podologia', nome: 'Passo Leve Podologia', dona: 'Hélio', dona_art: 'o', tipo: 'clinica', endereco: 'Rua das Palmeiras, 120 · São Paulo',
+        equipe: [{ nome: 'Hélio', art: 'o' }, { nome: 'Célia', art: 'a' }, { nome: 'Rute', art: 'a' }],
+        servicos: [
+          { nome: 'Podoprofilaxia', preco: 110, min: 60, retorno: 28 }, { nome: 'Avaliação', preco: 120, min: 60, retorno: 90 }, { nome: 'Órtese de unha', preco: 130, min: 45, retorno: 45, quem: ['Hélio', 'Rute'] },
+          { nome: 'Corte de unhas', preco: 60, min: 30, retorno: 28 }, { nome: 'Cuidado com calos', preco: 90, min: 45, retorno: 28 }, { nome: 'Hidratação dos pés', preco: 70, min: 30, retorno: 28 }],
+        destaque: { servico: 'Podoprofilaxia', com: 'Rute', hora: 14 } },
+      clientes: MULHERES, espera: 'Tatiane Reis', gasto: 'Lâminas e descartáveis', notas: { 0: 'Prefere a Rute. Volta a cada 4 semanas.', 5: 'Quem escreve é a neta.' }, tom: 'paciente, respeitosa e objetiva',
+      conversas: [
+        ['Boa tarde. Tem horário amanhã à tarde para a podoprofilaxia?', 'Boa tarde, Mariana! Passo Leve aqui. Amanhã tenho 14h com a Rute. Pode ser?', 'Pode sim', 'Anotei: Podoprofilaxia amanhã às 14h com a Rute, R$ 110. O Hélio confirma em breve.'],
+        [5, 'Minha avó tem diabetes e está com uma ferida no pé. O que eu faço?', 'Essa eu deixo com o Hélio, que já foi avisado. Ele te responde por aqui em breve. Se ela estiver passando mal, ligue para o 192.'],
+        [9, 'Quanto é a avaliação?', 'Avaliação sai R$ 120 e leva 1h. Quer que eu veja um horário?', 'Quero sim, mas só na outra semana. Te chamo!'],
+        [12, 'Vocês abrem domingo?', 'Abrimos sim, das 9h às 19h. Quer marcar?', 'Vou ver com a minha mãe e já falo']] },
+    tatuagem: {
+      perfil: { slug: 'estudio-traco-norte', nome: 'Estúdio Traço Norte', dona: 'Nina', dona_art: 'a', tipo: 'tatuagem', endereco: 'Rua das Palmeiras, 120 · São Paulo',
+        equipe: [{ nome: 'Nina', art: 'a' }, { nome: 'Téo', art: 'o' }, { nome: 'Gabi', art: 'a' }],
+        servicos: [
+          { nome: 'Tatuagem pequena', preco: 250, min: 90, retorno: 90, quem: ['Nina', 'Téo'] }, { nome: 'Orçamento com desenho', preco: 50, min: 30, retorno: 90, quem: ['Nina', 'Téo'] }, { nome: 'Sessão de 2 horas', preco: 500, min: 120, retorno: 30, quem: ['Nina', 'Téo'] },
+          { nome: 'Retoque', preco: 80, min: 60, retorno: 90, quem: ['Nina', 'Téo'] }, { nome: 'Piercing', preco: 90, min: 30, retorno: 60, quem: ['Gabi'] }, { nome: 'Troca de joia', preco: 30, min: 15, retorno: 60, quem: ['Gabi'] }],
+        destaque: { servico: 'Orçamento com desenho', com: 'Téo', hora: 14 } },
+      clientes: MULHERES, espera: 'Tatiane Reis', gasto: 'Agulhas e tinta', notas: { 0: 'Ideia: ramo de oliveira no antebraço, 12 cm.', 5: 'Traço fino.' }, tom: 'descontraída e objetiva',
+      conversas: [
+        ['Oi! Tem horário amanhã à tarde pra fazer um orçamento? É um ramo de oliveira no antebraço, uns 12 cm', 'Oi, Mariana! Traço Norte aqui. Amanhã tenho 14h com o Téo. Pode ser?', 'Pode sim!', 'Anotei: Orçamento com desenho amanhã às 14h com o Téo, R$ 50. A Nina confirma em breve. Traz a referência no dia.'],
+        [5, 'Minha tattoo tá coçando e meio vermelha. É normal?', 'Essa eu deixo com a Nina, que já foi avisada. Ela te responde por aqui em breve!'],
+        [9, 'Quanto é o retoque?', 'Retoque sai R$ 80 e leva 1h. Quer que eu veja um horário?', 'Quero sim, mas só no mês que vem. Te chamo!'],
+        [12, 'Vocês abrem domingo?', 'Abrimos sim, das 9h às 19h. Quer marcar?', 'Vou ver com meu irmão e já falo']] },
   };
   const pedido = (new URLSearchParams(location.search).get('ramo') || '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const R = Object.prototype.hasOwnProperty.call(RAMOS, pedido) ? RAMOS[pedido] : null;
