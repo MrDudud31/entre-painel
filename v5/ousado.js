@@ -1,6 +1,7 @@
 'use strict';
 // Animações ousadas. Ficam só aqui e no ousado.css: tirar as duas linhas do index.html volta à página calma.
-(()=>{
+(()=>{const tela=matchMedia("(min-width:761px)");let foi=false;const entra=()=>{if(foi||!tela.matches)return;foi=true;ousa()};
+const ousa=()=>{
 if(matchMedia('(prefers-reduced-motion: reduce)').matches||!('IntersectionObserver' in window)||!Element.prototype.animate)return;
 const um=(s,p=document)=>p.querySelector(s), todos=(s,p=document)=>[...p.querySelectorAll(s)];
 const raiz=document.documentElement, largo=matchMedia('(min-width:961px) and (min-height:600px)'), celular=matchMedia('(max-width:760px)');
@@ -283,4 +284,6 @@ if(largo.matches)todos('main .btn').forEach(b=>{
  b.addEventListener('pointerleave',()=>{b.style.translate=''});
 });
 agenda();
+};
+entra();tela.addEventListener("change",entra);
 })();
