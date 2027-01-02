@@ -318,18 +318,18 @@ function mostra(n,foco){
  else(passos[n].querySelector(':checked')||passos[n].querySelector('input')).focus({preventScroll:true});
 }
 function resultado(){
- const [volume,aviso,ajuda]=passos.map(f=>f.querySelector(':checked').value).map((v,i)=>i?v==='sim':+v);
- const nome=ajuda||volume===16?'Max':'Pro';
+ const [volume,aviso,equipe]=passos.map(f=>f.querySelector(':checked').value).map((v,i)=>i===1?v==='sim':+v);
+ const nome=equipe>3||volume===16?'Max':'Pro';
  const motivos=[];
  if(volume===16)motivos.push('dá conta de cerca de 16 pessoas por dia');
  if(aviso)motivos.push('manda notificação no celular a cada pedido');
- if(ajuda)motivos.push('inclui a configuração por chamada');
+ if(equipe>3)motivos.push('aceita quantos profissionais você tiver');
  um('#qNome').textContent=nome;um('#qPreco').textContent=reais(MENSAL[nome])+'/mês';
  um('#qPorque').textContent=nome==='Max'
   ?'O Max '+motivos.join(motivos.length===3?', ':' e ').replace(/, (?=[^,]*$)/,' e ')+'.'
-  :volume===3?ATE3:'São 250 conversas por mês, o bastante para cerca de 8 pessoas por dia'+(aviso?', e o celular avisa cada pedido.':'.');
- // Quando o quiz indica o Pro, o Max aparece logo abaixo. Quem recebe pouca gente também vê o Start
- um('#qSubir').hidden=nome==='Max';um('#qStart').hidden=nome==='Max'||volume!==3;
+  :volume===3&&equipe===1?ATE3:equipe===3?'O Pro aceita até 3 profissionais e cerca de 8 pessoas por dia'+(aviso?', e o celular avisa cada pedido.':'.'):'São 250 conversas por mês, o bastante para cerca de 8 pessoas por dia'+(aviso?', e o celular avisa cada pedido.':'.');
+ // Quando o quiz indica o Pro, o Max aparece logo abaixo. Quem atende sozinho e recebe pouca gente também vê o Start
+ um('#qSubir').hidden=nome==='Max';um('#qStart').hidden=nome==='Max'||volume!==3||equipe!==1;
  const ir=um('#qIr');ir.dataset.plan=nome;
  if(ir.textContent!=='Abrir meu teste')ir.textContent='Testar o '+nome;
 }

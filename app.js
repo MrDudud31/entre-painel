@@ -198,15 +198,17 @@
   /** Dia especial (23/12): a linha daquele dia, ou undefined. S.special = [{ day, ranges: [['10:00','16:00']], staff_ids }] */
   const specialOf = (date) => (S.special || []).find((x) => String(x.day).slice(0, 10) === date);
   /** Horário de funcionamento de um dia certo: o especial, se houver; senão, o da semana. */
+  /** 01/01: turno que vai até a meia-noite e continua no dia seguinte traz `vira`, a hora em que fecha mesmo (como em whatsapp/agenda.js). */
   function hoursOn(date) {
-    const s = specialOf(date), ok = (h) => /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
-    const l = s ? (Array.isArray(s.ranges) ? s.ranges : []).filter((r) => Array.isArray(r) && ok(r[0]) && ok(r[1]) && r[1] > r[0]).map(([opens, closes]) => ({ opens, closes })) : S.hours.filter((h) => h.weekday === weekdayOf(date));
-    return [...l].sort((a, b) => a.opens.localeCompare(b.opens));
+    const ok = (h) => /^([01]\d|2[0-3]):[0-5]\d$/.test(h), doDia = (d) => { const s = specialOf(d); return [...(s ? (Array.isArray(s.ranges) ? s.ranges : []).filter((r) => Array.isArray(r) && ok(r[0]) && ok(r[1]) && r[1] > r[0]).map(([opens, closes]) => ({ opens, closes })) : S.hours.filter((h) => h.weekday === weekdayOf(d)))].sort((a, b) => a.opens.localeCompare(b.opens)); };
+    const l = doDia(date), u = l.at(-1), n = u?.closes.slice(0, 5) === '23:59' ? doDia(addDays(date, 1))[0] : null;
+    return n?.opens.slice(0, 5) === '00:00' ? [...l.slice(0, -1), { ...u, vira: n.closes.slice(0, 5) }] : l;
   }
-  /** Fora do turno, o profissional conta como ocupado: junte ao `busy` de freeSlots. */
-  function offHours(staff, date, tz) {
+  /** Fora do turno, o profissional conta como ocupado: junte ao `busy` de freeSlots. Com dias = 2 traz também o dia seguinte, por causa do atendimento que passa da meia-noite. */
+  function offHours(staff, date, tz, dias = 1) {
+    if (dias > 1) return [...offHours(staff, date, tz), ...offHours(staff, addDays(date, 1), tz)];
     const sp = specialOf(date); // dia especial: quem está na lista trabalha o horário inteiro dele; os outros, nada
-    if (sp) return !sp.staff_ids?.length ? [] : staff.filter((p) => !sp.staff_ids.includes(p.id)).map((p) => ({ staff_id: p.id, starts_at: localToUtc(date, '00:00', tz).toISOString(), ends_at: localToUtc(addDays(date, 1), '00:00', tz).toISOString() }));
+    if (sp) return !sp.staff_ids?.length ? [] : staff.filter((p) => !sp.staff_ids.includes(p.id)).map((p) => ({ staff_id: p.id, starts_at: localToUtc(date, '00:00', tz).toISOString(), ends_at: localToUtc(addDays(date, 1), '00:00', tz).toISOString(), fora: true }));
     const out = [], fim = localToUtc(addDays(date, 1), '00:00', tz).toISOString();
     for (const p of staff) {
       const r = workRanges(p, weekdayOf(date));
@@ -226,9 +228,10 @@
     for (const h of [...hours].sort((a, b) => a.opens.localeCompare(b.opens))) {
       const open = localToUtc(date, h.opens.slice(0, 5), tz).getTime();
       const fecha = h.closes.slice(0, 5), close = localToUtc(date, fecha === '23:59' ? '24:00' : fecha, tz).getTime(); // 23:59 = meia-noite: sem isto, a vaga das 23:30 às 00:00 não era oferecida por falta de 1 minuto
+      const ate = h.vira ? localToUtc(addDays(date, 1), h.vira === '23:59' ? '24:00' : h.vira, tz).getTime() : close;
       for (let t = open; t < close; t += slotMinutes * MIN) {
         if (t < earliest) continue;
-        const free = staffIds.filter((sid) => { const fim = t + (durations?.[sid] ?? durationMin) * MIN, end = fim + pausa; return fim <= close && !ranges.some((r) => (r.staff === sid || r.staff === null) && r.s < end && r.e > t); });
+        const free = staffIds.filter((sid) => { const fim = t + (durations?.[sid] ?? durationMin) * MIN, end = fim + pausa; return fim <= ate && !ranges.some((r) => (r.staff === sid || r.staff === null) && r.s < end && r.e > t); });
         if (free.length) out.push({ time: localParts(new Date(t), tz).time, startsAt: new Date(t).toISOString(), staffIds: free });
       }
     }
@@ -355,12 +358,22 @@
     if (/\p{L}/u.test(letras)) return cnpjOk(letras) ? letras : null;
     if (/^(CHAVE|PIX)*CPF/.test(tudo) && !cpfOk(letras)) return null; // disse que é CPF, e um número não bate: não vira celular
     const d = s.replace(/\D/g, '');
+    // 01/01: um número errado no CPF virava o celular de alguém, com "Salvo ✅", e o sinal ia para outra pessoa. Escrito como CPF, ou sem cara de telefone (DDD e 9; no fixo, de 2 a 5), não passa.
+    if (!s.startsWith('+') && (/^\d{3}\.\d{3}\.\d{3}\s*-?\s*\d{2}$/.test(s) ? !cpfOk(d) : (d.length === 11 && !cpfOk(d) && !/^[1-9][1-9]9/.test(d)) || (d.length === 10 && !/^[1-9][1-9][2-5]/.test(d)))) return null;
     if (s.startsWith('+')) return d.length >= 12 && d.length <= 13 ? '+' + d : null;
     if (d.length === 14) return d; // CNPJ
     if (d.length === 11 && (cpfOk(d) && !/[()]/.test(s))) return d; // CPF
     if (d.length === 10 || d.length === 11) return '+55' + d; // celular com DDD
     if ((d.length === 12 || d.length === 13) && d.startsWith('55')) return '+' + d;
     return null;
+  }
+
+  /** 01/01: 11 números soltos podem ser CPF ou celular (1 em cada 100 celulares passa na conta do CPF). Na dúvida, pergunta. Devolve a chave certa, ou null = a pessoa vai conferir. */
+  function askPixKey(raw, key) {
+    const s = String(raw || '').trim(), d = s.replace(/\D/g, '');
+    if (!key || /[()+@]/.test(s) || /\p{L}/u.test(s) || /^\d{3}\.\d{3}\.\d{3}/.test(s) || !/^[1-9][1-9](9\d{8}|[2-5]\d{7})$/.test(d)) return key;
+    const fone = d.length === 11 ? 'celular' : 'telefone', sim = confirm(`Esta chave Pix é o ${fone} ${phoneText('55' + d)}?\n\nOK: é o ${fone}.\nCancelar: ${cpfOk(d) ? 'é o CPF.' : 'vou conferir.'}`);
+    return sim ? '+55' + d : cpfOk(d) ? d : null;
   }
 
   // A regra é a do servidor e a da página de cadastro. 22/12: o app pedia 8 e mostrava o erro do servidor em inglês.
@@ -634,10 +647,10 @@
         // 21/12: o "Auth session missing!" de 15/12 era o link aberto sem sessão (outra aba, link vencido ou já usado).
         // Confere antes e, sem sessão, explica e volta para o "Esqueci minha senha" em vez de mostrar o erro em inglês.
         const { data: cur } = await sb.auth.getSession();
-        if (!cur?.session) { b.disabled = false; return void linkVencido(); }
+        if (!cur?.session) { b.disabled = false; return void linkVencido(true); }
         const { error } = await sb.auth.updateUser({ password: p1 });
         b.disabled = false;
-        if (error && /session/i.test(error.message)) return void linkVencido();
+        if (error && /session/i.test(error.message)) return void linkVencido(true);
         if (error) return void ($('#npError').textContent = /same|different/i.test(error.message) ? 'Escolha uma senha diferente da antiga.' : friendly(error));
         RECOVERY = false;
         history.replaceState(null, '', location.pathname + location.search);
@@ -650,13 +663,21 @@
   }
 
   // Link de senha vencido, já usado ou aberto sem sessão: volta para o login com o aviso e o e-mail para pedir outro.
-  function linkVencido() {
+  // 01/01: o erro do e-mail de confirmar a conta chega igual ao da senha. Quem acabava de se cadastrar lia "link de senha" e não achava a saída. daSenha = veio da tela de criar a senha nova.
+  function linkVencido(daSenha = false) {
     RECOVERY = false;
     history.replaceState(null, '', location.pathname);
     $('#newPassForm')?.remove();
     $('#loginForm').hidden = false;
     show('login');
-    $('#loginError').textContent = 'Esse link de senha venceu ou já foi usado. Escreva seu e-mail e toque em "Esqueci minha senha" para receber outro. Abra só o link mais novo, uma vez.';
+    const out = $('#loginError');
+    if (daSenha === true) { out.textContent = 'Esse link de senha venceu ou já foi usado. Escreva seu e-mail e toque em "Esqueci minha senha" para receber outro. Abra só o link mais novo, uma vez.'; return; }
+    out.innerHTML = 'Esse link venceu ou já foi usado. Acabou de criar a conta? Tente entrar, porque ela pode já estar confirmada. Se não der, escreva seu e-mail e toque em <button type="button" class="link-btn" id="reconfirma">Mandar a confirmação de novo</button>. Para trocar a senha, toque em "Esqueci minha senha".';
+    $('#reconfirma').onclick = () => {
+      const campo = $('#loginForm').elements.email, email = campo.value.trim();
+      if (!email || !campo.checkValidity()) { toast('Escreva o seu e-mail primeiro.', 'warn'); return campo.focus(); }
+      faltaConfirmar(email); $('#againBtn').click();
+    };
   }
 
   // Convite para a equipe (23/12): o link traz o e-mail depois do #, que não vai para servidor nenhum.
@@ -685,7 +706,7 @@
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return void (erro.textContent = 'Confira o e-mail.');
       if (!passOk(senha)) return void (erro.textContent = PASS_RULE);
       b.disabled = true; erro.textContent = '';
-      const { data, error } = await sb.auth.signUp({ email: mail, password: senha, options: { emailRedirectTo: location.origin + '/app/', data: { termos_de: '2026-12-31', privacidade_de: '2026-12-31', aceitou_em: new Date().toISOString() } } }); // 28/12: qual versão dos termos a pessoa aceitou, e quando
+      const { data, error } = await sb.auth.signUp({ email: mail, password: senha, options: { emailRedirectTo: location.origin + '/app/', data: { termos_de: '2027-01-02', privacidade_de: '2026-12-31', aceitou_em: new Date().toISOString() } } }); // 28/12: qual versão dos termos a pessoa aceitou, e quando
       b.disabled = false; email = mail;
       if (error) return void (erro.textContent = /already registered/i.test(error.message) ? 'Esse e-mail já tem conta. Toque em "Já tenho conta no Entre".' : friendly(error));
       if (data.session) return void entrar(); // sem confirmação de e-mail: o app já abre sozinho
@@ -700,7 +721,7 @@
     loadFonts(store.get('style')); // o estilo salvo neste celular já vale na primeira tela
     applyMode();
     // Link do e-mail que deu erro (ex.: #error_code=otp_expired): avisa em português em vez de abrir a tela vazia.
-    if (/error_code=|error_description=/.test(location.hash)) setTimeout(linkVencido, 0);
+    if (/error_code=|error_description=/.test(location.hash)) setTimeout(() => linkVencido(), 0);
     else if (!RECOVERY && savedAgenda()) { // sem sinal, a entrada pode levar meio minuto para desistir: mostra logo a agenda salva
       if (navigator.onLine === false) showOffline();
       else setTimeout(() => { if (['login', 'onboard', 'main'].every((x) => $('#' + x).hidden) && !splashTo) showOffline(); }, 6000);
@@ -932,10 +953,11 @@
   // billState segue as MESMAS regras de supabase/functions/whatsapp/cobranca.js (billingState). Mudou lá, mude aqui.
   // Negócio sem billing_status (demonstração, dados de mentira) = liberado, e nada disso aparece.
   const PLAN_INFO = {
-    start: { name: 'Start', cents: 7900, sub: '100 conversas · umas 3 pessoas por dia · só você no app' },
-    pro: { name: 'Pro', cents: 14900, sub: '250 conversas · umas 8 pessoas por dia · avisos no celular, resumo da semana e mais 2 pessoas no app' },
-    max: { name: 'Max', cents: 22900, sub: '500 conversas · equipe toda no app, com avisos no celular dela · resumo todo dia · ajuda do Eduardo no mesmo dia' },
+    start: { name: 'Start', cents: 7900, convs: 100, sub: '100 conversas · umas 3 pessoas por dia · 1 profissional, e só você no app' },
+    pro: { name: 'Pro', cents: 14900, convs: 250, sub: '250 conversas · umas 8 pessoas por dia · até 3 profissionais · avisos no celular, resumo da semana e mais 2 pessoas no app' },
+    max: { name: 'Max', cents: 22900, convs: 500, sub: '500 conversas · umas 16 pessoas por dia · profissionais sem limite · equipe toda no app, com avisos no celular dela · resumo todo dia · ajuda do Eduardo no mesmo dia' },
   };
+  const PACOTE = { cents: 7900, convs: 100 }; // pacote extra (01/01): a mesma conta de cobranca.js
   function billState(b = S.biz, now = new Date()) {
     const st = b?.billing_status, n = now.getTime(), t = (x) => (x ? new Date(x).getTime() : NaN);
     if (!st || st === 'free') return { ok: true, stage: 'free' };
@@ -971,8 +993,7 @@
     if (data?.erro) throw new Error(data.erro);
     return data;
   }
-  // Troca de plano (21/12, achado 7). As regras valem no servidor (changePlan em cobranca.js); aqui é só para explicar antes.
-  const unpaidUp = (b) => !!b.paid_plan && (PLAN_INFO[b.plan]?.cents || 0) > (PLAN_INFO[b.paid_plan]?.cents || 0);
+  // Troca de plano. As regras valem no servidor (cobranca.js e pix.js); aqui é só para explicar antes. 01/01: quem sobe no meio do mês paga a diferença dos dias que faltam, no cartão e no Pix.
   /** Dia da próxima cobrança (+n meses), "12/01". '' se não dá para saber. */
   function chargeDay(b, plus = 0) {
     if (!b.next_charge_at || new Date(b.next_charge_at) < new Date()) return '';
@@ -983,17 +1004,17 @@
   function planChangeText(b, k) {
     const P = PLAN_INFO[b.plan], N = PLAN_INFO[k], day = chargeDay(b), em = day ? `, em ${day}` : '';
     if (k === b.plan) return b.next_plan ? `Você continua no ${P.name}, e a mudança para o ${PLAN_INFO[b.next_plan].name} é cancelada.` : '';
-    // Já usou um plano maior sem pagar: desta vez ele só entra pago (changePlan em cobranca.js).
-    if (b.unpaid_plan && N.cents > P.cents) return `Desta vez, o ${N.name} entra quando a próxima cobrança passar${em}: ${money(N.cents)}. Até lá, você continua no ${P.name}.`;
     if (!b.paid_plan && !b.unpaid_plan) return `A troca vale agora. A primeira cobrança${day ? ` (${day})` : ''} já vem no valor do ${N.name}: ${money(N.cents)}.`;
-    if (N.cents > P.cents) return `O ${N.name} vale agora. O valor de ${money(N.cents)} vem na próxima cobrança${em}, no mesmo cartão. Para voltar a um plano menor, primeiro você paga um mês do ${N.name}.`;
-    if (unpaidUp(b)) return `Você subiu para o ${P.name} e ainda não pagou nenhum mês dele. A próxima cobrança${day ? ` (${day})` : ''} é do ${P.name}: ${money(P.cents)}. O ${N.name} entra na cobrança seguinte${day ? `, em ${chargeDay(b, 1)}` : ''}.`;
+    if (N.cents > P.cents) return day ? `Você paga agora ${money(pixDiferenca(b, k))}, a diferença dos dias que faltam até ${day}, na página do Mercado Pago. O ${N.name} vale assim que esse pagamento passar, com mais ${maisConversas(b, k)} conversas até ${day}. Depois, são ${money(N.cents)} por mês, no cartão da assinatura.`
+      : `Você paga agora só a diferença dos dias que faltam neste mês, na página do Mercado Pago. O ${N.name} vale assim que esse pagamento passar. Depois, são ${money(N.cents)} por mês.`;
     return `Você continua no ${P.name} até a próxima cobrança${em}. Ela já vem no valor do ${N.name}: ${money(N.cents)}.`;
   }
   // Mensalidade por Pix (30/12). As regras valem no servidor (supabase/functions/cobranca/pix.js); aqui é só para mostrar e explicar antes.
   const porPix = (b = S.biz) => ['active', 'past_due'].includes(b.billing_status) && !b.mp_preapproval_id && !!b.paid_until;
   const pixDias = (b = S.biz) => (new Date(b.paid_until) - new Date()) / 864e5;
-  const pixDiferenca = (b, k) => Math.max(100, Math.round((PLAN_INFO[k].cents - PLAN_INFO[b.plan].cents) * Math.ceil(Math.max(0, pixDias(b))) / 30));
+  const faltaNoMes = (b) => Math.ceil(Math.max(0, (new Date(b.mp_preapproval_id ? b.next_charge_at : b.paid_until) - Math.max(new Date(), new Date(b.trial_ends_at || 0))) / 864e5)); // dias inteiros: diferenca em pix.js
+  const pixDiferenca = (b, k) => { const d = faltaNoMes(b); return Math.max(100, Math.round((PLAN_INFO[k].cents - PLAN_INFO[b.plan].cents) * (Math.floor(d / 31) * 30 + Math.min(30, d % 31)) / 30)); };
+  const maisConversas = (b, k) => { const d = faltaNoMes(b), r = d % 31; return Math.round((PLAN_INFO[k].convs - PLAN_INFO[b.plan].convs) * (d && !r ? 1 : Math.min(30, r) / 30)); };
   /** O que acontece ao escolher o plano k no Pix: { texto, botao, valor }. */
   function pixEscolha(b, k) {
     const N = PLAN_INFO[k], P = PLAN_INFO[b.plan] || PLAN_INFO.pro, s = billState(b), gera = (c) => `Gerar Pix de ${money(c)}`;
@@ -1003,7 +1024,7 @@
       return { texto: `O código aparece aqui, e você paga no aplicativo de qualquer banco. ${quando} Todo mês sai um Pix novo, e o aplicativo avisa antes de vencer.`, botao: gera(N.cents), valor: N.cents };
     }
     const dia = billDm(b.paid_until);
-    if (N.cents > P.cents) { const v = pixDiferenca(b, k); return { texto: `O ${N.name} vale assim que o Pix cair. Agora você paga só a diferença dos dias que faltam até ${dia}. Depois, são ${money(N.cents)} por mês.`, botao: gera(v), valor: v }; }
+    if (N.cents > P.cents) { const v = pixDiferenca(b, k); return { texto: `O ${N.name} vale assim que o Pix cair. Agora você paga só a diferença dos dias que faltam até ${dia}, e entram mais ${maisConversas(b, k)} conversas neste mês. Depois, são ${money(N.cents)} por mês.`, botao: gera(v), valor: v }; }
     if (pixDias(b) <= 7) return { texto: k === b.plan ? `Este Pix paga o mês que começa em ${dia}.` : `O ${N.name} começa em ${dia}, quando acaba o mês do ${P.name} que você já pagou.`, botao: gera(N.cents), valor: N.cents };
     if (k !== b.plan) return { texto: `Você continua no ${P.name} até ${dia}. O próximo Pix já vem no valor do ${N.name}: ${money(N.cents)}.`, botao: `Mudar para o ${N.name}`, valor: 0 };
     return b.next_plan ? { texto: `Você continua no ${P.name}, e a mudança para o ${PLAN_INFO[b.next_plan].name} é cancelada.`, botao: `Continuar no ${P.name}`, valor: 0 }
@@ -1012,7 +1033,7 @@
   /** A janela com o código. Pergunta ao servidor se caiu, enquanto estiver aberta. */
   function pixSheet(x) {
     const antes = { ate: S.biz.paid_until || '', plano: S.biz.plan }, form = sheet('Pagar por Pix', `
-      <p class="pix-valor"><b>${esc(money(x.valor))}</b><small>${x.tipo === 'subir' ? `diferença para o ${esc(PLAN_INFO[x.plano].name)}` : `Entre ${esc(PLAN_INFO[x.plano].name)}, 1 mês`}</small></p>
+      <p class="pix-valor"><b>${esc(money(x.valor))}</b><small>${x.tipo === 'pacote' ? `pacote extra, mais ${PACOTE.convs} conversas` : x.tipo === 'subir' ? `diferença para o ${esc(PLAN_INFO[x.plano].name)}` : `Entre ${esc(PLAN_INFO[x.plano].name)}, 1 mês`}</small></p>
       <button type="button" class="btn primary block" id="pixCopia">Copiar código Pix</button>
       <p class="muted small">No aplicativo do seu banco, abra o Pix, escolha "Pix copia e cola" e cole o código.</p>
       ${/^[A-Za-z0-9+/=]+$/.test(x.imagem || '') ? `<details class="pix-qr"><summary>Pagar com outro celular</summary><img src="data:image/png;base64,${x.imagem}" alt="QR code do Pix" width="220" height="220"></details>` : ''}
@@ -1023,9 +1044,9 @@
     const ve = async () => {
       if (vez || !aberta() || document.hidden) return; vez = true;
       try {
-        const r = await billCall('conferir');
-        if (aberta() && r?.status === 'active' && (new Date(r.pago_ate || 0).getTime() !== new Date(antes.ate || 0).getTime() || r.plano !== antes.plano)) {
-          await reloadBiz(); clearInterval(relogio); closeSheet(); toast('Pix recebido ✅', 'ok'); go('ajustes');
+        const r = await billCall('conferir', { pix: x.id });
+        if (aberta() && (r?.pix_pago || r?.status === 'active' && (new Date(r.pago_ate || 0).getTime() !== new Date(antes.ate || 0).getTime() || r.plano !== antes.plano))) {
+          await reloadBiz(); clearInterval(relogio); closeSheet(); toast(x.tipo === 'pacote' ? `Pix recebido: mais ${PACOTE.convs} conversas ✅` : 'Pix recebido ✅', 'ok'); go('ajustes');
         }
       } catch (e) { console.warn('conferir Pix', e); } finally { vez = false; }
     };
@@ -1071,13 +1092,13 @@
             <p>Pago por Pix até ${esc(billDm(b.paid_until))}.${falta > 7 ? ' O próximo Pix aparece aqui 7 dias antes.' : ''}</p>
             ${PLAN_INFO[b.next_plan] ? `<p>Muda para o <b>${esc(N.name)}</b> ${falta > 32 ? 'quando acabar o mês que já está pago' : `em ${esc(billDm(b.paid_until))}`}.</p>` : ''}
             ${falta <= 7 ? '<button type="button" class="btn primary block" data-bill="plano">Pagar o próximo mês</button>' : ''}
-            <div class="bill-links"><button type="button" data-bill="plano">Trocar de plano</button><button type="button" data-bill="plano-cartao">Passar para o cartão</button><button type="button" class="quiet" data-bill="cancelar">Cancelar assinatura</button></div></section>`;
+            <div class="bill-links"><button type="button" data-bill="plano">Trocar de plano</button><button type="button" data-bill="pacote">Comprar pacote extra</button><button type="button" data-bill="plano-cartao">Passar para o cartão</button><button type="button" class="quiet" data-bill="cancelar">Cancelar assinatura</button></div></section>`;
         }
         if (where === 'inicio') return '';
         return `<section class="card bill-card"><div class="use-top"><b>Plano ${esc(P.name)}</b><small>${esc(money(P.cents))}/mês</small></div>
           <p>${chargeDay(b) ? `Próxima cobrança: ${esc(chargeDay(b))}, no cartão, pelo Mercado Pago.` : 'Cobrança automática no cartão, pelo Mercado Pago.'}</p>
-          ${PLAN_INFO[b.next_plan] ? `<p>Muda para o <b>${esc(PLAN_INFO[b.next_plan].name)}</b> ${chargeDay(b) ? `em ${chargeDay(b, unpaidUp(b) ? 1 : 0)}` : unpaidUp(b) ? 'depois de um mês pago' : 'na próxima cobrança'}.</p>` : ''}
-          <div class="bill-links"><button type="button" data-bill="plano">Trocar de plano</button><button type="button" data-bill="cartao">Trocar o cartão</button><button type="button" class="quiet" data-bill="cancelar">Cancelar assinatura</button></div></section>`;
+          ${PLAN_INFO[b.next_plan] ? `<p>Muda para o <b>${esc(PLAN_INFO[b.next_plan].name)}</b> ${chargeDay(b) ? `em ${chargeDay(b)}` : 'na próxima cobrança'}.</p>` : ''}
+          <div class="bill-links"><button type="button" data-bill="plano">Trocar de plano</button><button type="button" data-bill="pacote">Comprar pacote extra</button><button type="button" data-bill="cartao">Trocar o cartão</button><button type="button" class="quiet" data-bill="cancelar">Cancelar assinatura</button></div></section>`;
       case 'grace':
         if (pix) return dark('Mensalidade vencida', 'O Pix do mês não foi pago', `Pague até ${esc(billDay(s.until, false))} para a secretária não parar de responder. Sua agenda e seus clientes continuam aqui.`, 'Pagar por Pix', 'data-bill="plano"', stop);
         return dark('Cobrança não passou', 'O cartão foi recusado',
@@ -1138,6 +1159,7 @@
       const r = await billCall(noPix ? 'pix' : 'assinar', { plano, email: String(fd.get('email') || '').trim(), ...(noPix && doc ? { documento: doc } : {}) });
       if (r?.precisa_documento) { const d = $('#payDoc', form); d.hidden = false; $('input', d).required = true; $('input', d).focus(); toast('O Mercado Pago pede o CPF ou o CNPJ de quem vai pagar.', 'warn'); return false; }
       if (r?.pix) { pixSheet(r.pix); return false; }
+      if (r?.igual) { await reloadBiz(); go(S.tab, { quiet: true }); return; }
       // 23/12: o botão espera a página trocar. Solto, um segundo toque criava outro link e cancelava o que já estava abrindo.
       if (r?.url) { toast('Abrindo o Mercado Pago…'); location.href = r.url; await new Promise((ok) => setTimeout(ok, 8000)); return false; }
       await reloadBiz();
@@ -1156,8 +1178,8 @@
         btn.textContent = c === 'pix' ? x.botao : `Pagar ${money(N.cents)} por mês no cartão`;
         return;
       }
-      btn.textContent = k === b.plan ? (b.next_plan ? `Continuar no ${PLAN_INFO[k].name}` : 'Esse já é o seu plano') : `Mudar para o ${PLAN_INFO[k].name}`;
-      $('#planChange', form).textContent = planChangeText(b, k);
+      btn.textContent = k === b.plan ? (b.next_plan ? `Continuar no ${PLAN_INFO[k].name}` : 'Esse já é o seu plano') : b.paid_plan && PLAN_INFO[k].cents > PLAN_INFO[cur].cents ? (chargeDay(b) ? `Pagar ${money(pixDiferenca(b, k))} e mudar` : 'Pagar a diferença') : `Mudar para o ${PLAN_INFO[k].name}`;
+      $('#planChange', form).textContent = planChangeText(b, k).replace(/R\$ /g, 'R$\u00a0');
     };
     $$('input[name=plano], input[name=como]', form).forEach((r) => { r.onchange = () => { upd(); tick(); }; });
     upd();
@@ -1168,9 +1190,8 @@
     const recente = b.paid_plan && b.paid_until && new Date(b.paid_until) - (porPix(b) ? 20 : 24) * 864e5 > Date.now();
     sheet('Cancelar assinatura?', `<p>${st === 'unpaid' ? (porPix(b) ? 'A gente para de avisar do Pix. A secretária continua parada.' : 'O Mercado Pago para de tentar cobrar o seu cartão. A secretária continua parada.')
       : `Você não paga mais nada. A secretária continua respondendo${until ? ` até <b>${esc(billDm(until))}</b>` : ' até o fim do período já pago'} e depois para.`}</p>
-      ${unpaidUp(b) ? `<p>Você ainda não pagou nenhum mês do ${esc(PLAN_INFO[b.plan].name)}. Cancelando, você volta agora para o <b>${esc(PLAN_INFO[b.paid_plan].name)}</b>, que já está pago. Se subir de novo depois, o ${esc(PLAN_INFO[b.plan].name)} só entra quando a cobrança dele passar.</p>` : ''}
       <p>Sua agenda, seus clientes e as conversas ficam guardados por 30 dias. Dá para assinar de novo quando quiser.</p>
-      ${recente ? '<label class="switch"><input type="checkbox" name="devolver"><span>Fiz o meu primeiro pagamento há menos de 7 dias e quero o dinheiro de volta</span></label>' : ''}`,
+      ${recente ? '<label class="switch"><input type="checkbox" name="devolver"><span>Fiz o meu primeiro pagamento há menos de 7 dias e quero o dinheiro de volta. Quando ele voltar, o plano termina e a secretária para.</span></label>' : ''}`,
     { submitText: 'Cancelar assinatura', onSubmit: async (f) => {
       const devolver = f.has('devolver');
       await billCall('cancelar', devolver ? { devolver } : {});
@@ -1179,29 +1200,48 @@
       go(S.tab, { quiet: true });
     } });
   }
+  /** Pacote extra (01/01): mais 100 conversas por R$ 79, só quando a pessoa pede. No cartão abre a página do Mercado Pago; no Pix, o código aparece aqui. */
+  function packSheet() {
+    const b = S.biz, s = billState(b), cartao = b.billing_status === 'active' && !!b.mp_preapproval_id;
+    if (!['active', 'cancelling'].includes(s.stage)) return planSheet();
+    const form = sheet('Pacote extra', `<p class="pix-valor"><b>${esc(money(PACOTE.cents))}</b><small>mais ${PACOTE.convs} conversas, uma vez só</small></p>
+      <p>A secretária usa primeiro as conversas do plano, e depois as do pacote. O que sobrar vale também no mês seguinte.</p>
+      <p class="muted small">Nada é comprado sozinho: se precisar de outro, você compra de novo aqui.</p>
+      ${cartao ? '<p class="muted small">Você paga na página do Mercado Pago, separado da mensalidade.</p>' : `<label>E-mail de quem vai pagar<input name="email" type="email" inputmode="email" autocomplete="email" maxlength="200" required value="${esc(b.mp_payer_email || S.session?.user?.email || '')}"></label>
+      <label id="payDoc" hidden>CPF ou CNPJ de quem vai pagar<input name="documento" autocomplete="off" maxlength="20"></label>`}`,
+    { submitText: cartao ? `Pagar ${money(PACOTE.cents)}` : `Gerar Pix de ${money(PACOTE.cents)}`, onSubmit: async (fd) => {
+      const doc = String(fd.get('documento') || '').trim(), r = await billCall('pacote', cartao ? {} : { email: String(fd.get('email') || '').trim(), ...(doc ? { documento: doc } : {}) });
+      if (r?.precisa_documento) { const d = $('#payDoc', form); d.hidden = false; $('input', d).required = true; $('input', d).focus(); toast('O Mercado Pago pede o CPF ou o CNPJ de quem vai pagar.', 'warn'); return false; }
+      if (r?.pix) { pixSheet(r.pix); return false; }
+      if (r?.url) { toast('Abrindo o Mercado Pago…'); location.href = r.url; await new Promise((ok) => setTimeout(ok, 8000)); return false; }
+      await reloadBiz(); toast('Pagamento recebido ✅', 'ok'); go('ajustes', { quiet: true });
+    } });
+  }
   document.addEventListener('click', (e) => {
     const el = e.target.closest?.('[data-bill]');
     if (!el || !S.biz) return;
     const what = el.dataset.bill;
     if (what === 'plano') return planSheet();
     if (what === 'plano-pix' || what === 'plano-cartao') return planSheet('', what.slice(6));
+    if (what === 'pacote') return packSheet();
     if (what === 'cancelar') return cancelSheet();
     if (what === 'conectar') return go('ajustes', { open: 'whatsapp' });
     if (what === 'cartao') busy(el, async () => { const r = await billCall('cartao'); toast('Abrindo o Mercado Pago…'); location.href = r.url; });
   });
   /** Voltou do Mercado Pago (?assinatura=voltou) ou tem assinatura esperando: pergunta como ficou. */
   async function billReturn() {
-    const back = new URLSearchParams(location.search).get('assinatura') === 'voltou';
+    const q = new URLSearchParams(location.search), back = q.get('assinatura') === 'voltou', pix = q.get('cobranca') || '', pacote = q.get('de') === 'pacote'; // cobranca = a diferença ou o pacote que a pessoa foi pagar
     if (back) history.replaceState(null, '', location.pathname);
     if (!back && !(S.biz?.mp_pending_id && !billReturn.done)) return;
     billReturn.done = true;
     if (back) toast('Conferindo o pagamento…');
     try {
-      await billCall('conferir');
+      const r = await billCall('conferir', pix ? { pix } : {});
       const was = S.biz.billing_status;
       await reloadBiz();
       if (back) {
-        if (S.biz.billing_status === 'active') { toast(`Plano ${(PLAN_INFO[S.biz.plan] || PLAN_INFO.pro).name} ativo ✅`, 'ok'); }
+        if (pix && pacote && r?.pix_pago) toast(`Pagamento recebido: mais ${PACOTE.convs} conversas ✅`, 'ok');
+        else if (pix ? r?.pix_pago : S.biz.billing_status === 'active') { toast(`Plano ${(PLAN_INFO[S.biz.plan] || PLAN_INFO.pro).name} ativo ✅`, 'ok'); }
         else toast('O Mercado Pago ainda não confirmou. Pode levar alguns minutos.', 'warn');
         go('ajustes');
       } else if (was !== S.biz.billing_status && (S.tab === 'inicio' || S.tab === 'ajustes')) go(S.tab, { quiet: true });
@@ -1497,7 +1537,10 @@
     const tpl = KINDS[kind]?.services || [];
     const items = (data?.servicos || []).map((s) => {
       const t = tpl.find(([n]) => normName(n) === normName(s.nome)); // duração e retorno do modelo do ramo, quando bate o nome
-      return { name: String(s.nome || ''), price: s.preco > 0 ? Math.round(s.preco * 100) : null, dur: s.duracao_min || t?.[1] || 60, semDur: !s.duracao_min, ret: t?.[2] ?? null, obs: String(s.obs || ''), on: true };
+      // 01/01: "a partir de" na foto virava só uma observação, e o link mostrava R$ 150 como preço fechado. Agora é como escrever "a partir de 150" no campo.
+      const price = s.preco > 0 ? Math.round(s.preco * 100) : null, obs = String(s.obs || '').trim(), varia = price != null && /a partir d|desde r?\$? ?\d|(em|pra|para) (diante|cima)|pre[çc]o vari|varia (de|com|conforme|pelo)|r\$ ?[\d.,]+ ?(a|at[ée]|-|–) ?(r\$ ?)?\d/i.test(obs);
+      const resto = obs.replace(/\(?\s*(a partir de?|desde)\s*(r\$ ?)?[\d.,]*\s*\)?/i, ' ').replace(/^[\s,;:.–-]+|[\s,;:–-]+$/g, '').replace(/\s+/g, ' ');
+      return { name: String(s.nome || ''), price, dur: s.duracao_min || t?.[1] || 60, semDur: !s.duracao_min, ret: t?.[2] ?? null, obs: varia ? comNota(resto) : obs, on: true, ...(varia ? { cru: `a partir de ${(price / 100).toFixed(2).replace('.', ',').replace(',00', '')}` } : {}) };
     });
     return { items, aviso: String(data?.aviso || '') };
   }
@@ -1538,10 +1581,10 @@
       <div class="menu-fields">
         <input data-mf="name" value="${esc(it.name)}" maxlength="80" aria-label="Nome do serviço">
         <div class="menu-sub">
-          <label class="money-in"><span>R$</span><input data-mf="price" inputmode="decimal" placeholder="sob consulta" value="${esc(it.price != null ? (it.price / 100).toFixed(2).replace('.', ',') : it.cru || '')}" aria-label="Preço"></label>
+          <label class="money-in"><span>R$</span><input data-mf="price" inputmode="decimal" placeholder="sob consulta" value="${esc(it.price != null && menorDe(it.cru) == null ? (it.price / 100).toFixed(2).replace('.', ',') : it.cru || '')}" aria-label="Preço"></label>
           <select data-mf="dur" aria-label="Duração">${[...new Set([...DURS, it.dur])].sort((a, b) => a - b).map((m) => `<option value="${m}" ${m === it.dur ? 'selected' : ''}>${durLabel(m)}</option>`).join('')}</select>
         </div>
-        ${it.obs ? `<small class="muted">${esc(it.obs)}</small>` : ''}
+        ${semNota(it.obs) ? `<small class="muted">${esc(semNota(it.obs))}</small>` : ''}${menorDe(it.cru) != null ? `<small class="muted wz-varia" data-varia>Vai aparecer: a partir de ${esc(brl(it.price))}</small>` : ''}
       </div></div>`).join('')}</div>`;
   }
   function bindMenuReview(root, items, onChange) {
@@ -1826,10 +1869,12 @@
     const H = (x) => `<mark>${esc(x)}</mark>`;
     const e = esc;
     const svcLow = svc ? svc.name.toLowerCase() : '';
+    // 01/01: como a secretária fala de verdade. A amostra dizia "sai R$ 0" para o grátis e preço fechado para o que varia.
+    const sai = !svc ? '' : svc.price === 0 ? `é ${H('grátis')}` : `sai ${svc.obs?.includes(NOTA_VARIA) || menorDe(svc.cru) != null ? 'a partir de ' : ''}${H(money(svc.price))}`;
     return {
       msgs: [
         { who: 'in', html: e(`Oi! Tem horário ${when}${svc ? ` pra ${svcLow}` : ''}?`) },
-        { who: 'out', html: `${e(biz)} aqui! ${svc ? `${e(svc.name)} sai ${H(money(svc.price))} e leva ${H(durLabel(svc.dur))}. ` : ''}${e(cap(when))} tenho ${joinE(t.map(H))}. ${t.length > 1 ? 'Qual fica melhor?' : 'Pode ser?'}` },
+        { who: 'out', html: `${e(biz)} aqui! ${svc ? `${e(svc.name)} ${sai} e leva ${H(durLabel(svc.dur))}. ` : ''}${e(cap(when))} tenho ${joinE(t.map(H))}. ${t.length > 1 ? 'Qual fica melhor?' : 'Pode ser?'}` },
         { who: 'in', html: e(`${short(meio)}!`) },
         { who: 'out', html: `Fechado! Anotei ${svc ? e(svcLow) + ' ' : ''}${e(when)} às ${H(meio)}. Assim que confirmarem, eu te aviso por aqui.` },
       ],
@@ -2082,7 +2127,7 @@
             <div class="wz-menu">${W.menu.items.map((it, i) => `<div class="wz-mi ${it.on ? '' : 'off'}" data-mi="${i}">
               <input type="checkbox" data-mf="on" ${it.on ? 'checked' : ''} aria-label="Incluir ${esc(it.name || 'serviço')}">
               <input data-mf="name" value="${esc(it.name)}" maxlength="80" placeholder="Serviço" aria-label="Nome do serviço">
-              <label class="money-in"><span>R$</span><input data-mf="price" inputmode="decimal" placeholder="0,00" value="${esc(it.price != null ? (it.price / 100).toFixed(2).replace('.', ',') : it.cru || '')}" aria-label="Preço"></label></div>`).join('')}</div>
+              <label class="money-in"><span>R$</span><input data-mf="price" inputmode="decimal" placeholder="0,00" value="${esc(it.price != null && menorDe(it.cru) == null ? (it.price / 100).toFixed(2).replace('.', ',') : it.cru || '')}" aria-label="Preço"></label></div>`).join('')}</div>
             <button type="button" class="btn ghost small" id="wMenuAdd">+ Outro serviço</button>`;
         case 'horario': return `<h2>${isSolo(W) ? 'Quando você atende?' : 'Quando vocês atendem?'}</h2>
             <div class="wz-list">${W.hours === 'outro' ? '' : Object.entries(HOURS_PRESETS).map(([k, h]) => optBtn('hours', k, W.hours === k, `<span><b>${esc(h.label)}</b></span>`)).join('')}
@@ -2145,7 +2190,7 @@
               <div class="rs-row rs-biz"><span class="rs-av" id="wpLogo">${url.logo ? '' : esc(initials(W.name))}</span>
                 <span class="grow"><b>${esc(W.name)}</b><small>${esc([KIND_SHORT[W.kind], firstName(W.owner)].filter(Boolean).join(' · '))}${wa ? ` · <span class="nowrap">${esc(wa)}</span>` : ''}</small></span><button type="button" class="rs-edit" data-edit="nome">Mudar</button></div>
               ${row('#1F7A57', '<path d="M5 6h14M5 12h14M5 18h9"/>', priced.length ? `${priced.length} ${priced.length === 1 ? 'serviço' : 'serviços'}` : 'Serviços',
-                priced.length ? priced.slice(0, 4).map((it) => esc(`${it.name} · ${durLabel(it.dur)} · ${it.price != null ? money(it.price) : 'sob consulta'}`)).join('<br>') + (priced.length > 4 ? `<br>e mais ${priced.length - 4}` : '') + (wizFora(W).length ? `<br>Sem preço, ela não oferece: ${esc(joinE(wizFora(W)))}` : '')
+                priced.length ? priced.slice(0, 4).map((it) => esc(`${it.name} · ${durLabel(it.dur)} · ${it.price == null ? 'sob consulta' : it.price === 0 ? 'grátis' : (it.obs?.includes(NOTA_VARIA) || menorDe(it.cru) != null ? 'a partir de ' : '') + money(it.price)}`)).join('<br>') + (priced.length > 4 ? `<br>e mais ${priced.length - 4}` : '') + (wizFora(W).length ? `<br>Sem preço, ela não oferece: ${esc(joinE(wizFora(W)))}` : '')
                   : 'Ainda sem preço. Os de exemplo ficam desligados até você pôr os preços.', 'servicos')}
               ${row('#E8872F', '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', 'Horários', esc(wizHoras(W).label), 'horario')}
               ${row('#2B5C8F', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7"/>', 'Quem atende', esc(joinE(people) || 'Você'), 'equipe')}
@@ -2470,7 +2515,8 @@
       if (s === 'pix' && W.pixKey.trim()) {
         const k = normPixKey(W.pixKey); // mesma regra de Ajustes (CPF/CNPJ só números, celular com +55…)
         if (k === null) return err('Não reconheci a chave Pix. Use CPF ou CNPJ, e-mail, celular com DDD ou a chave aleatória.');
-        W.pixKey = k;
+        W.pixKey = askPixKey(W.pixKey, k);
+        if (W.pixKey === null) { W.pixKey = ''; return err('Escreva a chave Pix de novo, do jeito que está no seu banco.'); }
         W.pixCity = W.pixCity.trim();
         if (W.pixCity.length < 2) return err('Escreva a cidade. Ela aparece no Pix para quem paga.');
       }
@@ -4736,16 +4782,16 @@
       <p class="hint">Toque num espaço vazio para marcar ali, ou no dia para abrir ele.</p>`;
   }
 
-  /** menos = horário que está sendo mudado: ele não ocupa o próprio lugar. Lê 2 horas para cada lado: o intervalo de um horário atravessa a meia-noite. */
+  /** menos = horário que está sendo mudado: ele não ocupa o próprio lugar. Lê 2 horas antes e 12 depois: o intervalo atravessa a meia-noite, e o atendimento também pode. */
   async function busyOn(date, menos = '') {
-    const h2 = 2 * 60 * MIN, de = new Date(new Date(dayStartIso(date)).getTime() - h2).toISOString(), ate = new Date(new Date(dayStartIso(addDays(date, 1))).getTime() + h2).toISOString();
+    const h2 = 2 * 60 * MIN, de = new Date(new Date(dayStartIso(date)).getTime() - h2).toISOString(), ate = new Date(new Date(dayStartIso(addDays(date, 1))).getTime() + 12 * 60 * MIN).toISOString();
     return must(await sb.from('bookings').select('id, staff_id, starts_at, ends_at, buffer_min').eq('business_id', S.biz.id)
-      .in('status', ['pending', 'confirmed', 'block']).lt('starts_at', ate).gt('ends_at', de)).filter((x) => x.id !== menos).concat(offHours(S.staff, date, tz())); // fora do turno da pessoa = ocupado
+      .in('status', ['pending', 'confirmed', 'block']).lt('starts_at', ate).gt('ends_at', de)).filter((x) => x.id !== menos).concat(offHours(S.staff, date, tz(), 2)); // fora do turno da pessoa = ocupado
   }
   /** Um dia de um horário que se repete: essa pessoa atende nessa hora? A mesma conta das vagas (turno, dia especial, folga e intervalo). Encaixe: só não pode bater com outro horário nem cair com o negócio fechado. */
   async function fits(d, time, dur, buf, staffId, encaixe, menos = '') {
     const busy = (await busyOn(d, menos)).filter((x) => !encaixe || x.id).map((x) => (encaixe ? { ...x, buffer_min: 0 } : x));
-    const hours = hoursOn(d).filter((h) => h.opens.slice(0, 5) <= time && time < h.closes.slice(0, 5)).map((h) => ({ opens: time, closes: h.closes }));
+    const hours = hoursOn(d).filter((h) => h.opens.slice(0, 5) <= time && time < h.closes.slice(0, 5)).map((h) => ({ ...h, opens: time }));
     return !!freeSlots({ date: d, tz: tz(), durationMin: dur, bufferMin: encaixe ? 0 : buf || 0, slotMinutes: 1440, hours, busy, staffIds: [staffId], now: new Date() }).length;
   }
   const staffFor = (serviceId) => S.links.filter((l) => l.service_id === serviceId).map((l) => l.staff_id).filter((sid) => S.staff.some((p) => p.id === sid && p.active));
@@ -4831,10 +4877,10 @@
   /** Próximos dias com vaga a partir de `from`: [{ date, times }]. Uma consulta só para o período. menos = horários que não contam como ocupados. */
   async function nextFree({ ids, dur, durs = null, buf = 0, from, max = 5, menos = [] }) {
     if (!ids.length) return [];
-    const ate = addDays(from, VAGA_DIAS), h2 = 2 * 36e5, rows = (await bookedBetween(addDays(from, -1), addDays(ate, 1))).filter((b) => !menos.includes(b.id)), out = []; // como em busyOn: o intervalo atravessa a meia-noite, e a vaga das 00:00 sumia ao ser tocada (24/12)
+    const ate = addDays(from, VAGA_DIAS), h2 = 2 * 36e5, rows = (await bookedBetween(addDays(from, -1), addDays(ate, 2))).filter((b) => !menos.includes(b.id)), out = []; // como em busyOn: o intervalo atravessa a meia-noite, e a vaga das 00:00 sumia ao ser tocada (24/12)
     for (let d = from; d <= ate && out.length < max; d = addDays(d, 1)) {
       const ini = new Date(dayStartIso(d)).getTime(), fim = new Date(dayStartIso(addDays(d, 1))).getTime();
-      const busy = rows.filter((b) => new Date(b.starts_at) < fim + h2 && new Date(b.ends_at) > ini - h2).concat(offHours(S.staff, d, tz()));
+      const busy = rows.filter((b) => new Date(b.starts_at) < fim + 12 * 36e5 && new Date(b.ends_at) > ini - h2).concat(offHours(S.staff, d, tz(), 2));
       const l = freeSlots({ date: d, tz: tz(), durationMin: dur, durations: durs, bufferMin: buf, slotMinutes: S.biz.slot_minutes, hours: hoursOn(d), busy, staffIds: ids, now: new Date() }).map((s) => s.time);
       if (l.length) out.push({ date: d, times: spread(l, 3) });
     }
@@ -5167,11 +5213,11 @@
       const svcs = [b.service_id, ...(b.extra_service_ids || [])].filter(Boolean), quem = (svcs.length ? staffForAll(svcs) : S.staff.filter((p) => p.active).map((p) => p.id)).filter((id) => id !== staffId);
       const troca = quem.filter((id) => livre(hoje, id, s, e, buf * MIN)), dias = [];
       // Com o preço e o tempo de quem vai ficar: só se forem outros, e se o tempo couber na agenda e antes de fechar.
-      const aberto = (fim) => hoursOn(day).some((h) => T(localToUtc(day, h.opens.slice(0, 5), tz())) <= s && fim <= T(localToUtc(day, h.closes.startsWith('23:59') ? '24:00' : h.closes.slice(0, 5), tz()))); // 23:59 é meia-noite, como nas vagas
+      const aberto = (fim) => hoursOn(day).some((h) => T(localToUtc(day, h.opens.slice(0, 5), tz())) <= s && fim <= T(h.vira ? localToUtc(addDays(day, 1), h.vira === '23:59' ? '24:00' : h.vira, tz()) : localToUtc(day, h.closes.startsWith('23:59') ? '24:00' : h.closes.slice(0, 5), tz()))); // 23:59 é meia-noite, como nas vagas
       const nova = quem.map((id) => ({ id, ...conta(b, id) })).filter((x) => x.duration_min && livre(hoje, x.id, s, s + x.duration_min * MIN, buf * MIN) && aberto(s + x.duration_min * MIN));
       for (let k = 1; k <= ABS_DIAS && dias.length < 2; k++) {
         const d = addDays(day, k), ini = T(dayStartIso(d)), fim = T(dayStartIso(addDays(d, 1)));
-        const busy = [...depois.filter((r) => T(r.starts_at) < fim && T(r.ends_at) > ini), ...novos, ...offHours(S.staff, d, tz())];
+        const busy = [...depois.filter((r) => T(r.starts_at) < fim + 12 * 36e5 && T(r.ends_at) > ini), ...novos, ...offHours(S.staff, d, tz(), 2)];
         const v = freeSlots({ date: d, tz: tz(), durationMin: dur, bufferMin: buf, slotMinutes: S.biz.slot_minutes, hours: hoursOn(d), busy, staffIds: [staffId], now }).sort((x, y) => Math.abs(minOf(x.time) - hora) - Math.abs(minOf(y.time) - hora) || x.time.localeCompare(y.time))[0];
         if (v) dias.push({ d, time: v.time });
       }
@@ -5203,7 +5249,7 @@
       box.innerHTML = '<p class="hint">Vendo quem está marcado…</p>';
       const [doDia, hoje, depois] = await Promise.all([
         sb.from('bookings').select(BOOK_SEL).eq('business_id', S.biz.id).eq('staff_id', id).in('status', ['pending', 'confirmed']).gte('starts_at', dayStartIso(dia)).lt('starts_at', dayStartIso(addDays(dia, 1))).order('starts_at'),
-        busyOn(dia), bookedBetween(addDays(dia, 1), addDays(dia, ABS_DIAS))]);
+        busyOn(dia), bookedBetween(addDays(dia, 1), addDays(dia, ABS_DIAS + 1))]);
       if (n !== seq) return;
       const l = must(doDia).filter((b) => new Date(b.starts_at) > new Date());
       plano = absentPlan(l, id, dia, hoje.filter((r) => !l.some((b) => b.id === r.id)), depois, new Date(), outraConta);
@@ -5467,15 +5513,11 @@
   }
   async function viewConvList(opts = {}) {
     const id = S.biz.id;
-    const [cv, ms] = await Promise.all([
-      sb.from('conversations').select('id, needs_human, paused_until, bot_off, last_message_at, clients(name, phone, username)').eq('business_id', id).order('last_message_at', { ascending: false }).limit(100),
-      sb.from('messages').select('conversation_id, author, body, created_at').eq('business_id', id).order('created_at', { ascending: false }).limit(500),
-    ]);
-    const convs = must(cv);
-    const last = {};
-    must(ms).forEach((m) => { if (!last[m.conversation_id]) last[m.conversation_id] = m; });
-    const need = convs.filter((c) => c.needs_human).length;
-    const shown = S.convFilter === 'ajuda' ? convs.filter((c) => c.needs_human) : convs;
+    // 01/01: eram só as 100 mais novas, sem dizer, e "Precisam de você" procurava dentro delas: quem esperava há mais tempo sumia do filtro. Agora ele pergunta ao banco, e o resto abre em "Ver mais".
+    const ajuda = S.convFilter === 'ajuda', max = S.convMax || 100, lista = () => sb.from('conversations').select('id, needs_human, paused_until, bot_off, last_message_at, clients(name, phone, username)').eq('business_id', id).order('last_message_at', { ascending: false });
+    const [cv, nd] = await Promise.all([ajuda ? { data: [] } : lista().limit(max + 1), lista().eq('needs_human', true).limit(500)]);
+    const convs = must(cv), espera = must(nd), need = espera.length;
+    const shown = ajuda ? espera : convs.slice(0, max), last = await lastMsgs(shown.map((c) => c.id));
     const who = { client: '', assistant: 'Secretária: ', owner: 'Você: ' };
     if (stale(opts)) return;
     $('#view').innerHTML = `${hero({ title: 'Clientes', art: ART.people, bottom: cliSeg('conversas') })}
@@ -5491,11 +5533,27 @@
           <span class="avatar">${esc(initials(clientLabel(c.clients)))}</span>
           <span class="grow"><b>${esc(clientLabel(c.clients))}</b><small>${m ? esc((who[m.author] + semColchete(m.body)).slice(0, 90)) : ''}</small></span>
           <span class="meta"><small>${esc(ago(c.last_message_at))}</small>${c.needs_human ? '<i class="chip warn">Você</i>' : c.bot_off ? '<i class="chip muted">Sem secretária</i>' : paused ? '<i class="chip muted">Pausada</i>' : ''}</span></button>`;
-      }).join('')}</div>` : `<div class="empty">${S.convFilter === 'ajuda' ? 'Nenhuma conversa esperando você. 🎉' : 'Ainda não há conversas. Quando alguém mandar mensagem no WhatsApp do negócio, a conversa aparece aqui.'}</div>`}
+      }).join('')}</div>${!ajuda && convs.length > max ? '<button type="button" class="btn ghost block" id="convMais">Ver mais conversas</button><p class="hint">Para achar alguém, busque o nome ou o telefone em Pessoas.</p>' : ''}` : `<div class="empty">${S.convFilter === 'ajuda' ? 'Nenhuma conversa esperando você. 🎉' : 'Ainda não há conversas. Quando alguém mandar mensagem no WhatsApp do negócio, a conversa aparece aqui.'}</div>`}
       </div>`;
     bindCliSeg();
+    $('#convMais')?.addEventListener('click', (e) => busy(e.target, async () => { S.convMax = max + 100; await go('conversas', { quiet: true, keepScroll: true }); }));
     $$('[data-f]').forEach((b) => { b.onclick = () => { S.convFilter = b.dataset.f; go('conversas', { quiet: true }); }; });
     $$('[data-conv]').forEach((b) => { b.onclick = () => { S.conv = b.dataset.conv; go('conversas'); }; });
+  }
+
+  /** A última mensagem de cada conversa. Lê em grupos pequenos e repete só para quem ainda falta: uma conversa comprida não esconde a das outras. */
+  async function lastMsgs(ids) {
+    const last = {}; let falta = ids;
+    for (let vez = 0; vez < 8 && falta.length; vez++) {
+      const lotes = Array.from({ length: Math.ceil(falta.length / 20) }, (_, i) => falta.slice(i * 20, i * 20 + 20)), lim = vez ? 1000 : 200, vazias = new Set();
+      await Promise.all(lotes.map(async (l) => {
+        const ms = must(await sb.from('messages').select('conversation_id, author, body, created_at').in('conversation_id', l).order('created_at', { ascending: false }).limit(lim));
+        for (const m of ms) last[m.conversation_id] ||= m;
+        if (ms.length < lim) l.forEach((x) => vazias.add(x)); // leu tudo deste grupo
+      }));
+      falta = falta.filter((x) => !last[x] && !vazias.has(x));
+    }
+    return last;
   }
 
   /** Com ou sem o 55 e o 9, é o mesmo número? */
@@ -5586,7 +5644,7 @@
       </div>
       <div class="thread-tools">
         ${c.needs_human ? `<div class="banner warn">${paused && !c.bot_off ? 'Esta pessoa escreveu e espera a sua resposta.' : 'A secretária pediu sua ajuda nesta conversa.'} <button type="button" class="btn small" id="resolve">Resolvido</button></div>` : ''}
-        ${c.bot_off ? '<div class="banner">A secretária não responde esta pessoa. <button type="button" class="btn small" id="botOn">Voltar a responder</button></div>'
+        ${c.bot_off ? '<div class="banner">A secretária não responde esta pessoa. Se ela tiver horário, o lembrete da véspera continua saindo. <button type="button" class="btn small" id="botOn">Voltar a responder</button></div>'
           : paused ? `<div class="banner">Secretária em silêncio aqui até ${esc(whenLabel(c.paused_until))}. <button type="button" class="btn small" id="resume">Devolver para a secretária</button></div>`
           : '<button type="button" class="btn small ghost" id="pause">Assumir esta conversa (secretária fica quieta 12 h)</button>'}
         ${c.bot_off ? '' : '<button type="button" class="btn small ghost" id="botOff">Não responder esta pessoa</button>'}
@@ -5604,7 +5662,7 @@
     const upd = async (patch, msg) => { must(await sb.from('conversations').update(patch).eq('id', c.id)); toast(msg, 'ok'); go('conversas', { quiet: true }); };
     $('#resolve')?.addEventListener('click', (e) => busy(e.target, () => upd({ needs_human: false }, 'Marcado como resolvido.')));
     $('#resume')?.addEventListener('click', (e) => busy(e.target, () => upd({ paused_until: null }, 'A secretária voltou a responder aqui.')));
-    $('#botOff')?.addEventListener('click', (e) => busy(e.target, () => upd({ bot_off: true, needs_human: false }, 'A secretária não responde mais esta pessoa.')));
+    $('#botOff')?.addEventListener('click', (e) => busy(e.target, () => upd({ bot_off: true, needs_human: false }, 'A secretária não responde mais esta pessoa. O lembrete de horário continua.')));
     $('#botOn')?.addEventListener('click', (e) => busy(e.target, () => upd({ bot_off: false, paused_until: null }, 'A secretária voltou a responder esta pessoa.')));
     $('#pause')?.addEventListener('click', (e) => busy(e.target, () => upd({ paused_until: new Date(Date.now() + 12 * 3600e3).toISOString() }, 'Você assumiu. A secretária fica quieta por 12 h.')));
     $('#quick').onclick = () => openQuick(c.clients?.name);
@@ -5663,11 +5721,13 @@
 
   VIEWS.clientes = async (opts = {}) => {
     const id = S.biz.id;
-    const [cl, bk] = await Promise.all([
+    // 01/01: a busca filtra o que esta tela já leu. Cada letra baixava de novo todas as pessoas e todos os horários.
+    const [cl, bk] = (opts.local && S.cliRaw?.id === id && S.cliRaw.l) || await Promise.all([
       allRows(() => sb.from('clients').select('id, name, phone, username, notes, birthday, booking_rule, created_at, wa_optin_at, wa_optout_at').eq('business_id', id).order('name').order('id')),
       allRows(() => sb.from('bookings').select('client_id, starts_at, status, service_id, for_other, client_name').eq('business_id', id).not('client_id', 'is', null).in('status', ['pending', 'confirmed', 'done', 'noshow']).order('starts_at').order('id')),
     ]);
     const clients = must(cl), books = must(bk);
+    S.cliRaw = { id, l: [cl, bk] };
     const now = new Date(), t = today();
     const info = new Map(clients.map((c) => [c.id, { visits: 0, noshow: 0, last: null, next: null }]));
     for (const b of books) {
@@ -5738,7 +5798,7 @@
       </div>`;
       bindCliSeg();
       const cq = $('#cq');
-      cq.oninput = () => { S.clientQuery = cq.value; clearTimeout(cq.t); cq.t = setTimeout(() => S.tab === 'clientes' && go('clientes', { quiet: true }).then(() => { const n = $('#cq'); if (!n || S.tab !== 'clientes') return; n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 250); };
+      cq.oninput = () => { S.clientQuery = cq.value; clearTimeout(cq.t); cq.t = setTimeout(() => S.tab === 'clientes' && go('clientes', { quiet: true, local: true }).then(() => { const n = $('#cq'); if (!n || S.tab !== 'clientes') return; n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 250); };
       $('#addCli')?.addEventListener('click', () => addPeople());
       $('#twins')?.addEventListener('click', () => joinClients(...twins[0], true));
       $$('[data-client]').forEach((b) => { b.onclick = () => openClient(b.dataset.client).catch(fatal); }); // sem internet, o toque não abria nada nem dizia por quê
@@ -5971,7 +6031,8 @@
     } });
     $('#openConv', form)?.addEventListener('click', () => { closeSheet(); S.conv = conv.id; go('conversas'); });
     $('#sellPack', form).onclick = () => sellPackage(c);
-    $$('[data-px]', form).forEach((x) => { x.onclick = () => { const k = packs.find((y) => y.id === x.dataset.px); if (confirm(`Remover o pacote "${k.name}"?${k.used > k.used_before || k.sched ? ' Os horários dele, feitos e marcados, ficam na agenda como não pagos, com o preço normal do serviço.' : ''}${k.sold_at ? ` Os ${money(k.price_cents)} saem do caixa.` : ''}`)) busy(x, async () => { await dropPackage(k); toast('Pacote removido.', 'ok'); await openClient(id); }); }; });
+    $$('[data-px]', form).forEach((x) => { x.onclick = () => { const k = packs.find((y) => y.id === x.dataset.px); const fica = k.used > k.used_before, pend = k.sched ? ' Os horários marcados voltam ao preço normal do serviço.' : '';
+      if (confirm(fica ? `Encerrar o pacote "${k.name}"? As sessões que sobraram deixam de valer.${pend} O que já foi atendido e recebido continua nos relatórios. Devolveu dinheiro? Anote em Gastos.` : `Remover o pacote "${k.name}"?${pend}${k.sold_at ? ` A venda de ${money(k.price_cents)}, de ${dmy(partsOf(k.sold_at).date)}, sai do caixa daquele dia.` : ''}`)) busy(x, async () => { await dropPackage(k); toast(fica ? 'Pacote encerrado.' : 'Pacote removido.', 'ok'); await openClient(id); }); }; });
     $('#cliDel', form)?.addEventListener('click', () => eraseClient(c));
     $('#cliJoin', form)?.addEventListener('click', (e) => busy(e.currentTarget, () => pickTwin(c)));
     bindBookingRows(form);
@@ -6006,8 +6067,11 @@
     if (!ok.length && !(await ja())) throw new Error('Esse horário acabou de ser alterado. Feche e abra de novo.');
   }
   /** Remover o pacote: primeiro solta os horários, com o preço do serviço. Antes ficavam valendo a sessão, e o dono cobrava R$ 4,50 num corte de R$ 60 (24/12). */
+  // 01/01: pacote já usado não some, é encerrado. Apagar mudava o faturamento e a comissão de meses que já tinham fechado. Só os horários que ainda vão acontecer são soltos.
   async function dropPackage(k) {
-    for (const b of must(await sb.from('bookings').select('id, service_id, staff_id').eq('package_id', k.id))) await setPackage(b, null);
+    const l = must(await sb.from('bookings').select('id, service_id, staff_id, status, starts_at, ends_at').eq('package_id', k.id)), feitas = l.filter((b) => b.status === 'noshow' || attended(b));
+    for (const b of l) if (!feitas.includes(b)) await setPackage(b, null);
+    if (feitas.length) return must(await sb.from('packages').update({ total: k.used_before + feitas.length }).eq('id', k.id));
     must(await sb.from('packages').delete().eq('id', k.id));
   }
   function askPackage(b, pk) {
@@ -6516,24 +6580,21 @@
         <small>${esc(brl(s.price_cents))} · ${s.duration_min} min${who.length ? ' · ' + esc(who.join(', ')) : ' · <span class="err">ninguém faz</span>'}</small></span>
         ${s.active ? '' : '<i class="chip muted">Desativado</i>'}<b class="go">›</b></button>`;
     }).join('');
-    // Plano e conversas da secretária no mês (27/11). Uma conversa = uma pessoa atendida num dia (tabela conversation_days).
-    const PLANS = { start: ['Start', 100], pro: ['Pro', 250], max: ['Max', 500] };
+    // Plano e conversas da secretária no mês (27/11). Uma conversa = uma pessoa atendida num dia.
+    // 01/01: a conta é a do servidor (meu_uso, decisoes-01-01.sql), a mesma que para a secretária. O mês começa no dia em que a pessoa pagou.
     let usageHtml = '';
-    if (PLANS[b.plan]) {
-      // 27/12: o mês do negócio, como na conta da secretária, e não o do relógio do aparelho. 28/12: quem já assina não gasta no mês pago as conversas do teste grátis (conversas-do-teste.sql).
-      const hj = today(), fimTeste = b.trial_ends_at && !['trial', 'free', undefined, null, ''].includes(b.billing_status) ? localParts(new Date(b.trial_ends_at), tz()).date : '', noTeste = fimTeste > hj;
-      const mes = ymOf(hj) + '-01', m0 = !noTeste && fimTeste > mes ? fimTeste : mes;
-      const { count, error } = await sb.from('conversation_days').select('day', { count: 'exact', head: true }).eq('business_id', b.id).gte('day', m0);
-      if (!error && count != null) {
-        const [pName, doPlano] = PLANS[b.plan], lim = noTeste ? Math.max(doPlano, PLANS.max[1]) : doPlano, pct = Math.min(100, Math.round((count / lim) * 100));
-        // 30/12: o teto de mensagens do WhatsApp (precos-e-teto.sql), a mesma conta do servidor. Só aparece da metade para cima. Quem conectou o próprio número paga a Meta direto e não tem teto.
-        const teste = b.billing_status === 'trial', teto = b.wa_status ? 0 : teste ? Math.min(1000, 8 * doPlano) : 8 * lim;
-        const { count: msgs } = teto ? await sb.from('messages').select('id', { count: 'exact', head: true }).eq('business_id', b.id).in('author', ['assistant', 'owner']).not('wa_message_id', 'is', null).is('send_error', null).gte('created_at', teste && b.trial_started_at ? b.trial_started_at : dayStartIso(m0)) : {};
-        const acabou = msgs >= teto && !!teto, tone = count >= lim || acabou ? 'full' : pct >= 80 || msgs >= teto * 0.8 && teto ? 'near' : '';
-        const zap = msgs >= teto / 2 && teto ? `<p class="tnum">${Number(msgs).toLocaleString('pt-BR')} de ${teto.toLocaleString('pt-BR')} mensagens do WhatsApp ${teste ? 'no teste grátis' : 'este mês'}.</p>` : '';
-        usageHtml = `<div class="use-card ${tone}"><div class="use-top"><b>${billState(b).stage === 'free' ? `Plano ${esc(pName)}` : 'Conversas'}</b><small class="tnum">${count} de ${lim} conversas ${m0 > mes ? 'desde o fim do teste' : 'este mês'}</small></div>
-          <div class="use-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${lim}" aria-valuenow="${count}" aria-label="Conversas usadas este mês"><i style="width:${pct}%"></i></div>${zap}
-          ${acabou ? `<p>As mensagens ${teste ? 'do teste acabaram' : 'do plano acabaram'}. As conversas novas ficam para você responder.${teste ? ' Para a secretária continuar, escolha um plano.' : ''}</p>` : tone === 'full' ? `<p>Chegou ao limite do plano. A secretária atende só mais um pouco e depois deixa as conversas novas para você. Para aumentar, ${b.plan === 'max' || billState(b).stage === 'free' ? 'fale com o Entre' : 'troque de plano aqui em cima'}.</p>` : tone === 'near' ? '<p>Está perto do limite do plano deste mês.</p>' : ''}</div>`;
+    if (PLAN_INFO[b.plan]) {
+      const { data: u, error } = await sb.rpc('meu_uso', { p_business: b.id });
+      if (!error && u && u.limit) {
+        const st = billState(b), livre = st.stage === 'free', paga = ['active', 'cancelling'].includes(st.stage), mil = (n) => Number(n).toLocaleString('pt-BR'), pct = Math.min(100, Math.round((u.used / u.limit) * 100)), teto = u.teto || 0;
+        const acabou = !!teto && u.msgs >= teto, cheio = u.used >= u.limit && !u.packs, tone = acabou || cheio ? 'full' : (pct >= 80 && !u.packs) || (teto && u.msgs >= teto * 0.8) ? 'near' : '';
+        const volta = b.next_charge_at || b.paid_until, dia = b.billing_status === 'active' && !u.teste && volta && new Date(volta) > new Date() ? billDm(volta) : '';
+        const zap = teto && u.msgs >= teto / 2 ? `<p class="tnum">${mil(u.msgs)} de ${mil(teto)} mensagens do WhatsApp ${u.teste ? 'no teste grátis' : 'neste mês'}.</p>` : ''; // 30/12: o teto de mensagens só aparece da metade para cima
+        const mais = u.teste ? (b.billing_status === 'active' ? ` O seu plano começa em ${billDm(b.trial_ends_at)}.` : ' Para a secretária continuar, escolha um plano.') : livre ? ' Para aumentar, fale com o Entre.' : dia ? ` O limite recomeça em ${dia}.` : '';
+        usageHtml = `<div class="use-card ${tone}"><div class="use-top"><b>${livre ? `Plano ${esc(PLAN_INFO[b.plan].name)}` : 'Conversas'}</b><small class="tnum">${u.used} de ${u.limit} conversas ${u.teste ? 'no teste grátis' : livre ? 'este mês' : `desde ${billDm(u.desde)}`}</small></div>
+          <div class="use-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${u.limit}" aria-valuenow="${Math.min(u.used, u.limit)}" aria-label="Conversas usadas"><i style="width:${pct}%"></i></div>${u.packs ? `<p class="tnum">${u.packs === 1 ? 'Resta 1 conversa' : `Restam ${u.packs} conversas`} do pacote extra.</p>` : ''}${zap}
+          ${acabou ? `<p>As mensagens ${u.teste ? 'do teste' : 'do plano'} acabaram. As conversas novas ficam para você responder.${mais}</p>` : cheio ? `<p>Chegou ao limite ${u.teste ? 'do teste' : 'do plano'}. A secretária atende só mais um pouco e depois deixa as conversas novas para você.${mais}</p>` : tone === 'near' ? `<p>Está perto do limite ${u.teste ? 'do teste grátis' : 'do plano'}.${mais}</p>` : ''}
+          ${tone && paga && !u.teste ? `<button type="button" class="btn ghost block" data-bill="pacote">Mais ${PACOTE.convs} conversas por ${esc(money(PACOTE.cents))}</button>` : ''}</div>`;
       }
     }
     if (stale(opts)) return;
@@ -6704,9 +6765,9 @@
           <label class="switch"><input type="checkbox" name="notify_whatsapp" ${b.notify_whatsapp !== false ? 'checked' : ''}><span>Mensagem no meu WhatsApp</span></label>
           <p class="hint">${b.owner_whatsapp ? `Vai para ${esc(phoneText(b.owner_whatsapp))}. Para trocar, veja em Dados do negócio. ${mesmoNumero(b.owner_whatsapp, b.wa_display_phone) ? '<span class="err">É o mesmo número da secretária, e o WhatsApp não manda mensagem para ele mesmo.</span> Para receber avisos, coloque outro número em Dados do negócio.' : waState(b) === 'connected' ? 'O WhatsApp só entrega se você escreveu para o número do negócio nas últimas 24 horas.' : 'Começa a chegar quando o WhatsApp do negócio for conectado.'}` : '<span class="err">Falta o seu número.</span> Coloque em Dados do negócio › Seu WhatsApp.'}</p>
           ${b.plan === 'max' ? `<label class="switch"><input type="checkbox" name="notify_daily" ${b.notify_daily !== false ? 'checked' : ''}><span>Resumo do dia às 20h</span></label>
-          <p class="hint">Quanto entrou hoje, faltas e cancelamentos, e como está amanhã. No domingo, vem também a semana. Os números vêm da sua agenda.</p>`
+          <p class="hint">Quantos atendimentos você fez e quanto eles somam, faltas e cancelamentos, e como está amanhã. O que entrou de dinheiro está no caixa, no Início. No domingo, vem também a semana. Os números vêm da sua agenda.</p>`
             : b.plan === 'pro' ? `<label class="switch"><input type="checkbox" name="notify_daily" ${b.notify_daily !== false ? 'checked' : ''}><span>Resumo da semana, domingo às 20h</span></label>
-          <p class="hint">Quanto entrou, quantos horários a secretária marcou e como está a próxima semana. Os números vêm da sua agenda. Todo dia às 20h, só no Max.</p>`
+          <p class="hint">Quantos atendimentos você fez e quanto eles somam, quantos horários a secretária marcou e como está a próxima semana. Os números vêm da sua agenda. Todo dia às 20h, só no Max.</p>`
             : `<div class="banner"><b>No Pro, o celular avisa você:</b> notificação a cada pedido e, no domingo, o resumo da semana.
             <button type="button" class="btn small" id="avisoPro">Ver o plano Pro</button></div>`}
           <button type="submit" class="btn primary block">Salvar avisos</button>
@@ -6922,7 +6983,8 @@
       if (!e.target.reportValidity()) return;
       const f = new FormData(e.target);
       const days = Math.max(1, Math.min(180, parseInt(f.get('days_ahead'), 10) || 30));
-      const pixKey = normPixKey(f.get('pix_key'));
+      let pixKey = normPixKey(f.get('pix_key'));
+      if (pixKey && pixKey !== (b.pix_key || '')) { pixKey = askPixKey(f.get('pix_key'), pixKey); if (pixKey === null) { e.target.elements.pix_key.focus(); return toast('Confira os números da chave Pix.', 'warn'); } }
       if (pixKey === null) return toast('Não reconheci a chave Pix. Use CPF ou CNPJ (só números), e-mail, celular com DDD ou a chave aleatória.', 'bad');
       const pixCity = String(f.get('pix_city') || '').trim().slice(0, 15);
       const dep = {};

@@ -257,6 +257,10 @@
         },
         from: (t) => new Query(t),
         rpc: async (name, a) => {
+          if (name === 'meu_uso') { // a conta do banco (decisoes-01-01.sql), resumida
+            const n = db.businesses[0], teste = n.billing_status === 'trial' && new Date(n.trial_ends_at) > new Date(), limit = teste ? 100 : { start: 100, pro: 250, max: 500 }[n.plan] || 250, used = db.conversation_days.length, livre = !n.billing_status || n.billing_status === 'free';
+            return { data: { used, limit, cap: Math.ceil(limit * 1.1), plan: n.plan, msgs: Math.round(used * 6.2), teto: n.wa_status ? null : limit * 8, packs: n.packs || 0, motivo: '', teste, desde: livre ? new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString() : n.cycle_start || new Date(new Date(n.next_charge_at || n.paid_until || n.trial_ends_at || Date.now()) - (teste ? 7 : 30) * 864e5).toISOString() }, error: null };
+          }
           if (/^equipe_/.test(name)) { // igual ao banco: convite pelo e-mail
             const l = (db.acessos ||= []);
             if (name === 'equipe_lista') return { data: l.map((x) => ({ ...x })), error: null };

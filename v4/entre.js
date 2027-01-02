@@ -177,7 +177,7 @@ form.onsubmit=async e=>{
   const {url,key}=window.ENTRE_CONFIG;
   client??=window.supabase.createClient(url,key);
   const email=f.email.value.trim();
-  const {data,error}=await client.auth.signUp({email,password:f.senha.value,options:{emailRedirectTo:location.origin+'/app/',data:{requested_plan:plan.toLowerCase()||null,termos_de:'2026-12-31',privacidade_de:'2026-12-31',aceitou_em:new Date().toISOString(),...origem()}}});
+  const {data,error}=await client.auth.signUp({email,password:f.senha.value,options:{emailRedirectTo:location.origin+'/app/',data:{requested_plan:plan.toLowerCase()||null,termos_de:'2027-01-02',privacidade_de:'2026-12-31',aceitou_em:new Date().toISOString(),...origem()}}});
   if(error)throw error;
   f.senha.value='';
   if(data.session){location.assign('/app/');return}

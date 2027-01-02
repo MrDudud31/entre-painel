@@ -1299,11 +1299,11 @@ html.v2 {
   --font-display: -apple-system, "SF Pro Display", "Inter", system-ui, "Segoe UI", sans-serif;
   --font-body: -apple-system, "SF Pro Text", "Inter", system-ui, "Segoe UI", sans-serif;
   --dw: 800; --dcase: none; --dtrack: -.02em; --radius: 20px;
-  --bg: #F2F4EF; --bg-pat: none; --card: #FFFFFF; --solid: #FFFFFF; --ink: #12241F; --muted: #66756E; --line: #E3E8E0;
-  --brand: #1F7A57; --brand-ink: #FFFFFF; --brand-soft: #D9EEE2; --hi: #B8641F; --chip-muted: #ECEFEA;
+  --bg: #F2F4EF; --bg-pat: none; --card: #FFFFFF; --solid: #FFFFFF; --ink: #12241F; --muted: #5A6862; --line: #E3E8E0;
+  --brand: #1F7A57; --brand-ink: #FFFFFF; --brand-soft: #D9EEE2; --hi: #A85614; --chip-muted: #ECEFEA;
   --bubble-in: #FFFFFF; --bubble-bot: #D9EEE2; --bubble-me: #1F7A57;
   --card-border: 0; --shadow: 0 1px 2px rgba(18, 36, 31, .05), 0 8px 22px -12px rgba(18, 36, 31, .16);
-  --ok: #1F7A57; --ok-soft: #D9EEE2; --warn: #A85A12; --warn-soft: #FDEBD8; --bad: #D92D20; --bad-soft: #FDE4E1;
+  --ok: #1A6B4B; --ok-soft: #D9EEE2; --warn: #9C500C; --warn-soft: #FDEBD8; --bad: #C3261B; --bad-soft: #FDE4E1;
   --hero: #1F7A57; --hero-2: #26915F; --night: #12241F; --copper: #F2994A; --copper-ink: #2E1A05;
   --mint: #D9EEE2; --mint-ink: #0F4A33; --navy: #2B3D6B; --go: #34C77B; --go-ink: #0B2A1D;
   font-size: 16px; color-scheme: light;
@@ -1365,7 +1365,7 @@ html.v2 .hero .week .sel small, html.v2 .hero .week .sel i { color: var(--hero);
 .hero-seg button { height: 36px; border: 0; border-radius: 10px; background: none; color: #fff; font: inherit; font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
 .hero-seg button.sel { background: #fff; color: var(--ink); }
 html.v2[data-mode="dark"] .hero-seg button.sel { background: var(--card); }
-.hero-seg i { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #FF3B30; color: #fff; font-size: 11px; font-style: normal; display: inline-flex; align-items: center; justify-content: center; }
+.hero-seg i { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #D92D20; color: #fff; font-size: 11px; font-style: normal; display: inline-flex; align-items: center; justify-content: center; }
 .hero-search { display: flex; align-items: center; gap: 8px; height: 44px; margin: 10px 0 0; padding: 0 12px; border-radius: 13px; background: rgba(255, 255, 255, .95); color: #8C9792; font-weight: 400; }
 html.v2[data-mode="dark"] .hero-search { background: rgba(255, 255, 255, .12); color: #C9D8CF; }
 .hero-search svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
@@ -1506,12 +1506,12 @@ html.v2 .tabs button { padding: 8px 2px 6px; font-size: 11px; font-weight: 600; 
 html.v2 .tabs svg { width: 26px; height: 26px; stroke-width: 1.9; transform: none; }
 html.v2 .tabs button.active { color: var(--brand); font-weight: 700; }
 html.v2 .tabs button.active svg { stroke: var(--brand); fill: var(--brand-soft); transform: none; }
-html.v2 .badge { top: 3px; background: #FF3B30; }
+html.v2 .badge { top: 3px; background: #D92D20; }
 
 /* Conversa aberta: cabeçalho fixo no topo, abaixo da barrinha do celular */
 html.v2 .thread-head { position: sticky; top: 0; z-index: 4; margin: 0; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; background: var(--hero); color: #fff; }
 html.v2 .thread-head .icon-btn { color: #fff; }
-html.v2 .thread-head a { color: #D5EFE2; }
+html.v2 .thread-head a { color: #E8F8F0; }
 html.v2 .thread-head .avatar { background: rgba(255, 255, 255, .18); color: #fff; }
 html.v2 .thread-tools, html.v2 .thread { margin-left: 16px; margin-right: 16px; }
 /* 28/12: de ponta a ponta e emendada no menu. Antes ficava solta, e um pedaço de mensagem aparecia embaixo dela (print do iPhone do Eduardo). */

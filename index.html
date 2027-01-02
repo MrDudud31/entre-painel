@@ -32,8 +32,8 @@
 <!-- Cadastro ligado, igual ao que está no ar. Ele só cria conta em useentre.com.br; em outro endereço, a janela leva para lá -->
 <script>window.ENTRE_SIGNUP_READY=true;</script>
 <script>try{localStorage.removeItem('entre-preview-v4')}catch(e){}</script>
-<script defer src="v4/entre.js?v=20261231g"></script>
-<script defer src="v5/pagina.js?v=20261231f"></script>
+<script defer src="v4/entre.js?v=20270102a"></script>
+<script defer src="v5/pagina.js?v=20270102a"></script>
 <script defer src="v5/ousado.js?v=20270101a"></script>
 <script defer src="v6/cel.js?v=20270101a"></script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Entre","url":"https://useentre.com.br/","applicationCategory":"BusinessApplication","operatingSystem":"Web","inLanguage":"pt-BR","description":"Secretária com IA que atende no WhatsApp e marca o horário para quem trabalha com hora marcada.","offers":[{"@type":"Offer","name":"Start","description":"Por mês, com 100 conversas","price":"79","priceCurrency":"BRL"},{"@type":"Offer","name":"Pro","description":"Por mês, com 250 conversas","price":"149","priceCurrency":"BRL"},{"@type":"Offer","name":"Max","description":"Por mês, com 500 conversas","price":"229","priceCurrency":"BRL"}]}</script>
@@ -239,7 +239,7 @@
 <li><b>500</b><p>conversas por mês, umas 16&nbsp;pessoas por&nbsp;dia.</p></li>
 <li><b>Até 30</b><p>da equipe entram no&nbsp;app.</p></li>
 <li><b>Todo dia</b><p>às&nbsp;20h, o resumo do dia. No&nbsp;domingo, o da semana.</p></li>
-<li><b>Por chamada</b><p>o Eduardo configura com você e revisa uma vez por mês.</p></li>
+<li><b>Sem limite</b><p>de profissionais na agenda. Uma vez por mês, o Eduardo revisa tudo com você, por chamada.</p></li>
 </ul>
 </div>
 <div class="ficha cStart" id="ficha-start" role="tabpanel" aria-labelledby="aba-start">
@@ -254,7 +254,7 @@
 <div class="testa"><button type="button" class="btn" data-plan="Start">Testar o Start</button><p class="risk">7 dias grátis, sem cartão. Depois,&nbsp;R$&nbsp;79&nbsp;por&nbsp;mês.</p><p class="risk calma">Se você não escolher um plano, a secretária só para. Nada é cobrado.</p></div>
 <ul class="fatos">
 <li><b>100</b><p>conversas por mês, umas 3&nbsp;pessoas por&nbsp;dia.</p></li>
-<li><b>Só você</b><p>entra no app.</p></li>
+<li><b>1 profissional</b><p>na agenda, e só você entra no&nbsp;app.</p></li>
 <li><b>A mesma</b><p>secretária dos outros dois&nbsp;planos.</p></li>
 <li class="mais"><p>Por R$&nbsp;2,33 a mais por dia, o celular avisa cada pedido.</p><button type="button" data-ver="aba-pro">Ver o Pro</button></li>
 </ul>
@@ -297,7 +297,7 @@
 <li style="--t:.5"><b>500</b><p>conversas por mês, cerca de 16&nbsp;pessoas por dia.</p></li>
 <li style="--t:.65"><b>Equipe</b><p>Cada pessoa entra no app e recebe no celular só os horários dela.</p></li>
 <li style="--t:.8"><b>20h</b><p>Resumo do dia: atendimentos, soma dos preços e horários de amanhã.</p></li>
-<li style="--t:.95"><b>Chamada</b><p>O Eduardo configura o app com você e revisa os ajustes uma vez por mês.</p></li>
+<li style="--t:.95"><b>Chamada</b><p>Uma vez por mês, o Eduardo revisa os ajustes do app com você.</p></li>
 </ul>
 </article>
 </div>
@@ -327,7 +327,7 @@
 <h3>Pro</h3>
 <p class="proFrase">O celular avisa cada pedido, por R$&nbsp;2,33 a mais por dia que o Start</p>
 <p class="proQtd"><b data-conta="250">250</b> conversas por mês. No Start são 100.</p>
-<p class="proTem">Também tem o resumo da semana e acesso ao app para mais 2 pessoas.</p>
+<p class="proTem">Também tem até 3 profissionais na agenda, o resumo da semana e acesso ao app para mais 2 pessoas.</p>
 <div class="proCompra"><div class="price">R$&nbsp;149<small>/mês</small></div>
 <div><button class="btn gold" data-plan="Pro">Testar o Pro</button><p class="risk">7 dias grátis, sem cartão</p></div></div>
 </div>
@@ -339,17 +339,17 @@
 <div class="folha start" data-conversas="100"><p><b>Start</b><span class="ate">Acaba no dia 13</span></p><div class="dias"></div><span class="oi">Oi, tem horário?</span><span class="oi dois">Alguém aí?</span></div>
 </div>
 <p id="cMes" role="status">Com 8 pessoas por dia, as conversas do Start acabam no dia 13. Depois disso, gente nova fica no app esperando você responder.</p>
-<p class="fine">Conta de 30 dias, com o mesmo movimento todo dia. Quando o plano acaba, a secretária ainda atende 10% a mais. No dia 1, a contagem zera.</p>
+<p class="fine">Conta de 30 dias, com o mesmo movimento todo dia. Quando o plano acaba, a secretária ainda atende 10% a mais. A contagem recomeça no dia da sua mensalidade.</p>
 </div>
-<div class="proMax"><p>Equipe toda no app, resumo todo dia às&nbsp;20h e configuração por chamada só tem no Max, por R$&nbsp;2,67 a mais por dia que o Pro.</p><button type="button" data-plan="Max">Testar o Max</button></div>
+<div class="proMax"><p>Equipe toda no app, profissionais sem limite e resumo todo dia às&nbsp;20h só tem no Max, por R$&nbsp;2,67 a mais por dia que o Pro.</p><button type="button" data-plan="Max">Testar o Max</button></div>
 </article>
-<div class="linhaStart"><h3>Start</h3><p class="price">R$&nbsp;79<small>/mês</small></p><p>100 conversas por mês, para até 3 pessoas por dia.</p><button type="button" data-plan="Start">Testar o Start</button></div>
+<div class="linhaStart"><h3>Start</h3><p class="price">R$&nbsp;79<small>/mês</small></p><p>100 conversas por mês, para até 3 pessoas por dia e 1 profissional.</p><button type="button" data-plan="Start">Testar o Start</button></div>
 </div>
 <button type="button" class="compara" aria-expanded="false" aria-controls="tudo">Comparar os três planos</button>
 <div id="tudo">
 <div class="conversa">
 <div class="contas" aria-hidden="true"><div class="grupo"><span>Oi!</span><span>Tem escova amanhã?</span><span>Às 15h</span><b>1 conversa</b></div><div class="grupo"><span>Quanto é o corte?</span><b>1 conversa</b></div></div>
-<div><h3>O que conta como conversa?</h3><p>Uma pessoa em um dia. A Helena mandou três mensagens hoje, o Rafael mandou uma: são duas conversas. A contagem zera no dia 1 de cada mês, e o app mostra quantas você já usou.</p></div>
+<div><h3>O que conta como conversa?</h3><p>Uma pessoa em um dia. A Helena mandou três mensagens hoje, o Rafael mandou uma: são duas conversas. A contagem recomeça a cada mês pago, e o app mostra quantas você já usou. Se precisar de mais, o pacote extra traz 100 conversas por R$&nbsp;79, em qualquer plano.</p></div>
 <img class="uso" src="v5/uso.webp?v=2" width="716" height="142" alt="No app: Plano Max, 214 de 500 conversas usadas neste mês." loading="lazy">
 </div>
 <table><caption>Tudo o que cada plano tem</caption>
@@ -364,15 +364,16 @@
 <tr class="igual"><th scope="row">Lista de espera</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td></tr>
 <tr class="igual"><th scope="row">Lembrete na véspera</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td></tr>
 <tr class="igual"><th scope="row">Link de agendamento</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td></tr>
-<tr class="igual"><th scope="row">Equipe conecta o número com você</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td></tr>
+<tr class="igual"><th scope="row">Conexão do número e configuração, por chamada</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td></tr>
 <tr><th scope="row">Notificação no celular a cada pedido</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="naoTem"><span class="so-leitor">Não tem</span></span></td></tr>
 <tr><th scope="row">Resumo da semana, domingo às&nbsp;20h</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="naoTem"><span class="so-leitor">Não tem</span></span></td></tr>
+<tr><th scope="row">Profissionais na agenda</th><td>Sem limite</td><td>Até 3</td><td>1</td></tr>
 <tr><th scope="row">Quem entra no app</th><td>A equipe toda</td><td>Você e mais 2</td><td>Só você</td></tr>
 <tr><th scope="row">Notificação para cada pessoa da equipe</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="naoTem"><span class="so-leitor">Não tem</span></span></td><td><span class="naoTem"><span class="so-leitor">Não tem</span></span></td></tr>
 <tr><th scope="row">Resumo do dia às&nbsp;20h</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="naoTem"><span class="so-leitor">Não tem</span></span></td><td><span class="naoTem"><span class="so-leitor">Não tem</span></span></td></tr>
-<tr><th scope="row">Configuração e revisão do mês, por chamada</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="naoTem"><span class="so-leitor">Não tem</span></span></td><td><span class="naoTem"><span class="so-leitor">Não tem</span></span></td></tr>
+<tr><th scope="row">Revisão do mês com o Eduardo, por chamada</th><td><span class="tem"><svg aria-hidden="true"><use href="#sim"/></svg><span class="so-leitor">Tem</span></span></td><td><span class="naoTem"><span class="so-leitor">Não tem</span></span></td><td><span class="naoTem"><span class="so-leitor">Não tem</span></span></td></tr>
 </tbody></table>
-<p class="soCel iguais"><b>Os três planos têm:</b> secretária no WhatsApp, agenda e pedidos no app, lista de espera, lembrete na véspera, link de agendamento e a equipe para conectar o número com você.</p>
+<p class="soCel iguais"><b>Os três planos têm:</b> secretária no WhatsApp, agenda e pedidos no app, lista de espera, lembrete na véspera, link de agendamento, pacote extra de 100 conversas por R$&nbsp;79, e a equipe do Entre para conectar o número e configurar com você, por chamada.</p>
 <p class="fine">A equipe toda: até 30 pessoas. Valor por dia: mensalidade dividida por 30. Pessoas por dia: conversas do mês divididas por 30. Mensagens incluídas: respostas, confirmações, lembretes e o que você escreve pelo app, no mês. O lembrete sai por volta das 18h da véspera, para horário confirmado e para quem já conversou no WhatsApp ou aceitou avisos no link.</p>
 </div>
 </div>
@@ -389,15 +390,16 @@
 <fieldset data-passo="2"><legend>Quer notificação no celular a cada pedido?</legend>
 <label><input type="radio" name="aviso" value="sim"><span>Quero</span></label>
 <label><input type="radio" name="aviso" value="nao"><span>Não, eu abro o app para ver</span></label></fieldset>
-<fieldset data-passo="3"><legend>Como prefere cadastrar seus serviços e horários?</legend>
-<label><input type="radio" name="ajuda" value="sim"><span>Com o Eduardo, por chamada</span></label>
-<label><input type="radio" name="ajuda" value="nao"><span>Por minha conta, pelo app</span></label></fieldset>
+<fieldset data-passo="3"><legend>Quantas pessoas atendem com hora marcada?</legend>
+<label><input type="radio" name="equipe" value="1"><span>Só eu</span></label>
+<label><input type="radio" name="equipe" value="3"><span>Duas ou três</span></label>
+<label><input type="radio" name="equipe" value="4"><span>Quatro ou mais</span></label></fieldset>
 <div class="achou" id="achou" tabindex="-1" hidden>
 <p class="achouNome"><b id="qNome">Max</b> <span id="qPreco">R$&nbsp;229/mês</span></p>
 <p id="qPorque"></p>
 <button type="button" class="btn gold" id="qIr" data-plan="Max">Testar o Max</button>
 <p class="fine">7 dias grátis, sem cartão.</p>
-<div class="subir" id="qSubir" hidden><div><b>Por mais R$&nbsp;2,67 por dia, leve o Max.</b><p>Tem a equipe toda no app, resumo todo dia às&nbsp;20h e configuração feita com você, por chamada.</p></div><button type="button" class="btn vazio" data-plan="Max">Testar o Max</button></div>
+<div class="subir" id="qSubir" hidden><div><b>Por mais R$&nbsp;2,67 por dia, leve o Max.</b><p>Tem a equipe toda no app, profissionais sem limite e resumo todo dia às&nbsp;20h.</p></div><button type="button" class="btn vazio" data-plan="Max">Testar o Max</button></div>
 <button type="button" class="qStart" id="qStart" data-plan="Start" hidden>Prefiro o Start, R$&nbsp;79/mês</button>
 </div>
 <div class="quizPe"><span id="qPasso" role="status">Pergunta 1 de 3</span><button type="button" id="qVoltar" hidden>Voltar</button></div>
@@ -412,11 +414,11 @@
 <details open><summary>O teste grátis pede cartão?</summary><p>Não. São 7 dias sem pagar nada, e eles só começam a contar quando o WhatsApp da secretária estiver conectado. O cartão só entra se você decidir assinar. Quem não assina não é cobrado, e a secretária para de responder. O teste vale uma vez por conta.</p></details>
 <details><summary>E se ela responder errado?</summary><p>Ela é orientada a usar só os preços e horários que você cadastrou, e o que não sabe passa para você. Mesmo assim, é uma inteligência artificial e pode errar. Por isso o horário só vale depois que você confirma, a não ser que você ligue a confirmação automática. E dá para assumir a conversa quando quiser.</p></details>
 <details><summary>Meus clientes vão estranhar?</summary><p>Faça o teste no lugar deles: <a href="https://wa.me/551152960915?text=Oi%21%20Tem%20corte%20amanh%C3%A3%3F" target="_blank" rel="noopener noreferrer">mande uma mensagem para o salão de teste</a> e veja como ela fala. Pode mandar áudio de até 2 minutos: ela entende e responde por escrito.</p></details>
-<details><summary>Não tenho jeito com aplicativo. Consigo usar?</summary><p>A tela inicial mostra o que precisa de você: os pedidos para confirmar e as conversas que esperam resposta. Para começar, você cadastra seus serviços e horários, e a equipe do Entre conecta o número com você, em uns 15 minutos. No Max, o Eduardo também configura o resto com você, por chamada.</p></details>
+<details><summary>Não tenho jeito com aplicativo. Consigo usar?</summary><p>A tela inicial mostra o que precisa de você: os pedidos para confirmar e as conversas que esperam resposta. Para começar, a equipe do Entre conecta o número e configura serviços e horários com você, por chamada, em qualquer plano.</p></details>
 <details><summary>O valor compensa?</summary><p>Faça a conta com o seu preço. Cobrando R$&nbsp;50 por atendimento, <span class="soPc">cinco a mais no mês já pagam os R$&nbsp;229 do Max</span><span class="soCel">três a mais no mês já pagam os R$&nbsp;149 do Pro</span>. Use os 7 dias grátis para ver quantos pedidos chegam por ela.</p></details>
 <details><summary>Preciso de outro número?</summary><p>Sim. Hoje a secretária precisa de um número de WhatsApp só para ela, e pode ser um chip pré-pago novo. Você pede a conexão no app e diz quando a equipe pode chamar. Ela conecta com você em uns 15 minutos. O seu WhatsApp continua igual no seu celular.</p></details>
-<details><summary>Pago mais alguma coisa pelo WhatsApp?</summary><p>Não. Desde outubro de 2026 a Meta cobra por mensagem de quem usa o WhatsApp oficial para empresas. No número que a equipe do Entre conecta, isso já está no preço: 800 mensagens por mês no Start, 2.000 no Pro e 4.000 no Max.</p></details>
-<details><summary>E se as conversas do mês acabarem?</summary><p>Ela ainda atende 10% além do limite, se ainda houver mensagens no mês. Depois disso, as conversas novas ficam no app para você responder, e o cliente não recebe resposta dela. A contagem zera no dia 1 de cada mês. Em Ajustes, o app mostra quantas você já usou. Quem já assina pode subir de plano: o limite novo vale na hora, e o valor novo vem na próxima cobrança.</p></details>
+<details><summary>Pago mais alguma coisa pelo WhatsApp?</summary><p>Não. Desde outubro de 2026 a Meta cobra por mensagem de quem usa o WhatsApp oficial para empresas. No número que a equipe do Entre conecta, isso já está no preço: 800 mensagens por mês no Start, 2.000 no Pro e 4.000 no Max. No teste grátis, são 800 no teste inteiro.</p></details>
+<details><summary>E se as conversas do mês acabarem?</summary><p>Ela ainda atende 10% além do limite, se ainda houver mensagens no mês. Depois disso, as conversas novas ficam no app para você responder, e o cliente não recebe resposta dela. A contagem recomeça a cada mês pago. Em Ajustes, o app mostra quantas você já usou. Se faltar, você pode comprar mais 100 conversas por R$&nbsp;79, quando quiser. Ou subir de plano: você paga só a diferença dos dias que faltam, e as conversas a mais entram quando o pagamento passa.</p></details>
 <details><summary>Como os avisos chegam até mim?</summary><p>Nos três planos, os pedidos e as conversas que precisam de você aparecem na tela inicial do app. Eles também podem chegar no seu WhatsApp, se você escreveu para o número da secretária nas últimas 24&nbsp;horas. No Pro e no Max, chega ainda uma notificação no celular a cada pedido. Você liga em cada aparelho e, no iPhone, precisa colocar o app na tela de início.</p></details>
 <details><summary>Como eu pago? Tem fidelidade?</summary><p>Não tem fidelidade. A mensalidade é no cartão de crédito ou por Pix, pelo Mercado Pago. Não precisa ter conta lá. Você cancela pelo app quando quiser e usa até o fim do período que já pagou. Depois, seus dados ficam guardados por 30 dias.</p></details>
 <details><summary>Já uso outro sistema. Preciso trocar para testar?</summary><p>Não. Você pode testar o Entre por 7 dias e manter o seu. Só lembre que a secretária oferece os horários livres da agenda do Entre, então deixe essa agenda em dia durante o teste.</p></details>
@@ -446,7 +448,7 @@
 <p id="plan"></p>
 <form method="dialog" id="cadastro">
 <fieldset class="qualPlano"><legend>Qual plano você quer testar?</legend>
-<label><input type="radio" name="plano" data-plan="Max" checked><span><b>Max</b>R$&nbsp;229<small>recomendado</small></span></label>
+<label><input type="radio" name="plano" data-plan="Max" checked><span><b>Max</b>R$&nbsp;229<small>o mais completo</small></span></label>
 <label><input type="radio" name="plano" data-plan="Pro"><span><b>Pro</b>R$&nbsp;149</span></label>
 <label><input type="radio" name="plano" data-plan="Start"><span><b>Start</b>R$&nbsp;79</span></label></fieldset>
 <p class="fine" id="depois" role="status"></p>
@@ -538,23 +540,23 @@
 <div class="c-plano c-pro" id="cp-pro" role="tabpanel" aria-labelledby="ca-pro">
 <div class="c-avisos"><div class="c-aviso"><img src="icon.svg" alt="" width="36" height="36"><p><b>Novo pedido</b>Helena, escova, terça 15h</p><small>agora</small></div></div>
 <h3>Você, na hora</h3><p class="c-valor"><b>R$&nbsp;149</b> por mês</p>
-<ul><li><span><b>250 conversas</b> por mês, umas 8 pessoas por dia</span></li><li><span><b>Notificação no seu celular</b> a cada pedido</span></li><li><span><b>Você e mais 2</b> no app</span></li><li><span><b>Resumo da semana</b>, domingo às 20h</span></li></ul>
+<ul><li><span><b>250 conversas</b> por mês, umas 8 pessoas por dia</span></li><li><span><b>Notificação no seu celular</b> a cada pedido</span></li><li><span><b>Até 3 profissionais</b> na agenda. Você e mais 2 no app</span></li><li><span><b>Resumo da semana</b>, domingo às 20h</span></li></ul>
 <button type="button" class="c-btn c-cobre" data-plan="Pro">Testar o Pro</button>
 <p class="c-mini">7 dias grátis, sem cartão. Se você não escolher um plano depois, a secretária só para. Nada é cobrado.</p></div>
 <div class="c-plano c-max" id="cp-max" role="tabpanel" aria-labelledby="ca-max">
 <div class="c-avisos c-dois"><div class="c-aviso"><img src="icon.svg" alt="" width="36" height="36"><p><b>Seu celular</b>Novo pedido: Helena, 15h</p><small>22:41</small></div><div class="c-aviso"><img src="icon.svg" alt="" width="36" height="36"><p><b>Celular da Carla</b>Novo horário com você: 15h</p><small>22:42</small></div></div>
 <h3>Você e a equipe</h3><p class="c-valor"><b>R$&nbsp;229</b> por mês</p>
-<ul><li><span><b>500 conversas</b> por mês, umas 16 pessoas por dia</span></li><li><span><b>Notificação para a equipe</b>, cada um com os horários dele. Até 30 pessoas no app</span></li><li><span><b>Resumo todo dia</b> às 20h, e o da semana no domingo</span></li><li><span><b>O Eduardo configura</b> com você por chamada e revisa uma vez por mês</span></li></ul>
+<ul><li><span><b>500 conversas</b> por mês, umas 16 pessoas por dia</span></li><li><span><b>Notificação para a equipe</b>, cada um com os horários dele. Até 30 pessoas no app</span></li><li><span><b>Resumo todo dia</b> às 20h, e o da semana no domingo</span></li><li><span><b>Profissionais sem limite</b> na agenda, e revisão do mês com o Eduardo, por chamada</span></li></ul>
 <button type="button" class="c-btn c-cobre" data-plan="Max">Testar o Max</button>
 <p class="c-mini">7 dias grátis, sem cartão. Se você não escolher um plano depois, a secretária só para. Nada é cobrado.</p></div>
 <div class="c-plano c-start" id="cp-start" role="tabpanel" aria-labelledby="ca-start">
 <div class="c-avisos"><p class="c-nada">O celular não avisa. O pedido espera no app.</p></div>
 <h3>Você, quando abrir</h3><p class="c-valor"><b>R$&nbsp;79</b> por mês</p>
-<ul><li><span><b>100 conversas</b> por mês, umas 3 pessoas por dia</span></li><li><span><b>Pedidos no app</b>, sem notificação no celular</span></li><li><span><b>Só você</b> no app</span></li><li><span><b>A mesma secretária</b> dos outros planos</span></li></ul>
+<ul><li><span><b>100 conversas</b> por mês, umas 3 pessoas por dia</span></li><li><span><b>Pedidos no app</b>, sem notificação no celular</span></li><li><span><b>1 profissional</b> na agenda, e só você no app</span></li><li><span><b>A mesma secretária</b> dos outros planos</span></li></ul>
 <button type="button" class="c-btn c-verde" data-plan="Start">Testar o Start</button>
 <p class="c-mini">7 dias grátis, sem cartão. Por R$&nbsp;2,33 a mais por dia, o Pro avisa cada pedido no seu celular.</p></div>
 </div>
-<details class="c-todos"><summary>O que vem nos três planos</summary><ul><li>Secretária no WhatsApp, dia e noite</li><li>Mensagens do WhatsApp já no preço</li><li>Agenda e pedidos no app</li><li>Lembrete na véspera</li><li>Lista de espera</li><li>Link de agendamento</li><li>Ajuda para conectar o número</li></ul></details>
+<details class="c-todos"><summary>O que vem nos três planos</summary><ul><li>Secretária no WhatsApp, dia e noite</li><li>Mensagens do WhatsApp já no preço</li><li>Agenda e pedidos no app</li><li>Lembrete na véspera</li><li>Lista de espera</li><li>Link de agendamento</li><li>Configuração por chamada, com a equipe do Entre</li><li>Pacote extra de 100 conversas por R$&nbsp;79, se precisar</li></ul></details>
 <p class="c-mini">Uma conversa é uma pessoa em um dia, mesmo que ela mande várias mensagens. Sem fidelidade: você cancela pelo app. Avisos de exemplo.</p>
 </section>
 
@@ -564,11 +566,11 @@
 <details><summary>O teste grátis pede cartão?</summary><p>Não. São 7 dias sem pagar nada, e eles só começam a contar quando o WhatsApp da secretária estiver conectado. O cartão só entra se você decidir assinar. Quem não assina não é cobrado, e a secretária para de responder. O teste vale uma vez por conta.</p></details>
 <details><summary>E se ela responder errado?</summary><p>Ela é orientada a usar só os preços e horários que você cadastrou, e o que não sabe passa para você. Mesmo assim, é uma inteligência artificial e pode errar. Por isso o horário só vale depois que você confirma, a não ser que você ligue a confirmação automática. E dá para assumir a conversa quando quiser.</p></details>
 <details><summary>Preciso de outro número?</summary><p>Sim. Hoje a secretária precisa de um número de WhatsApp só para ela, e pode ser um chip pré-pago novo. Você pede a conexão no app e diz quando a equipe pode chamar. Ela conecta com você em uns 15 minutos. O seu WhatsApp continua igual no seu celular.</p></details>
-<details><summary>Não tenho jeito com aplicativo. Consigo usar?</summary><p>A tela inicial mostra o que precisa de você: os pedidos para confirmar e as conversas que esperam resposta. Para começar, você cadastra seus serviços e horários, e a equipe do Entre conecta o número com você, em uns 15 minutos. No Max, o Eduardo também configura o resto com você, por chamada.</p></details>
+<details><summary>Não tenho jeito com aplicativo. Consigo usar?</summary><p>A tela inicial mostra o que precisa de você: os pedidos para confirmar e as conversas que esperam resposta. Para começar, a equipe do Entre conecta o número e configura serviços e horários com você, por chamada, em qualquer plano.</p></details>
 <details><summary>O valor compensa?</summary><p>Faça a conta com o seu preço. Cobrando R$&nbsp;50 por atendimento, três a mais no mês já pagam os R$&nbsp;149 do Pro. Use os 7 dias grátis para ver quantos pedidos chegam por ela.</p></details>
 <details class="c-resto"><summary>Meus clientes vão estranhar?</summary><p>Faça o teste no lugar deles: <a href="https://wa.me/551152960915?text=Oi%21%20Tem%20corte%20amanh%C3%A3%3F" target="_blank" rel="noopener noreferrer">mande uma mensagem para o salão de teste</a> e veja como ela fala. Pode mandar áudio de até 2 minutos: ela entende e responde por escrito.</p></details>
-<details class="c-resto"><summary>Pago mais alguma coisa pelo WhatsApp?</summary><p>Não. Desde outubro de 2026 a Meta cobra por mensagem de quem usa o WhatsApp oficial para empresas. No número que a equipe do Entre conecta, isso já está no preço: 800 mensagens por mês no Start, 2.000 no Pro e 4.000 no Max.</p></details>
-<details class="c-resto"><summary>E se as conversas do mês acabarem?</summary><p>Ela ainda atende 10% além do limite, se ainda houver mensagens no mês. Depois disso, as conversas novas ficam no app para você responder, e o cliente não recebe resposta dela. A contagem zera no dia 1 de cada mês. Em Ajustes, o app mostra quantas você já usou. Quem já assina pode subir de plano: o limite novo vale na hora, e o valor novo vem na próxima cobrança.</p></details>
+<details class="c-resto"><summary>Pago mais alguma coisa pelo WhatsApp?</summary><p>Não. Desde outubro de 2026 a Meta cobra por mensagem de quem usa o WhatsApp oficial para empresas. No número que a equipe do Entre conecta, isso já está no preço: 800 mensagens por mês no Start, 2.000 no Pro e 4.000 no Max. No teste grátis, são 800 no teste inteiro.</p></details>
+<details class="c-resto"><summary>E se as conversas do mês acabarem?</summary><p>Ela ainda atende 10% além do limite, se ainda houver mensagens no mês. Depois disso, as conversas novas ficam no app para você responder, e o cliente não recebe resposta dela. A contagem recomeça a cada mês pago. Em Ajustes, o app mostra quantas você já usou. Se faltar, você pode comprar mais 100 conversas por R$&nbsp;79, quando quiser. Ou subir de plano: você paga só a diferença dos dias que faltam, e as conversas a mais entram quando o pagamento passa.</p></details>
 <details class="c-resto"><summary>Como os avisos chegam até mim?</summary><p>Nos três planos, os pedidos e as conversas que precisam de você aparecem na tela inicial do app. Eles também podem chegar no seu WhatsApp, se você escreveu para o número da secretária nas últimas 24&nbsp;horas. No Pro e no Max, chega ainda uma notificação no celular a cada pedido. Você liga em cada aparelho e, no iPhone, precisa colocar o app na tela de início.</p></details>
 <details class="c-resto"><summary>Como eu pago? Tem fidelidade?</summary><p>Não tem fidelidade. A mensalidade é no cartão de crédito ou por Pix, pelo Mercado Pago. Não precisa ter conta lá. Você cancela pelo app quando quiser e usa até o fim do período que já pagou. Depois, seus dados ficam guardados por 30 dias.</p></details>
 <details class="c-resto"><summary>Já uso outro sistema. Preciso trocar para testar?</summary><p>Não. Você pode testar o Entre por 7 dias e manter o seu. Só lembre que a secretária oferece os horários livres da agenda do Entre, então deixe essa agenda em dia durante o teste.</p></details>
