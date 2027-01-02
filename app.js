@@ -2872,9 +2872,10 @@
     d.addEventListener('close', fechou);
   }
 
-  /** Avisa a pessoa de um horário que o dono marcou ('marcado') ou mudou ('mudou'). Se a secretária não conseguir, oferece o WhatsApp do dono. */
-  async function tellClient(b, kind, depois = () => {}, proximos = 0) {
+  /** Avisa a pessoa de um horário que o dono marcou ('marcado') ou mudou ('mudou'). Se a secretária não conseguir, oferece o WhatsApp do dono. lida = promessa de uma janela aberta: o aviso sai na hora, e só o resultado espera ela fechar. */
+  async function tellClient(b, kind, depois = () => {}, proximos = 0, lida = null) {
     const { data, error } = await sb.functions.invoke('enviar', { body: { agendamento_id: b.id, avisar: kind, ...(b.trocou && kind === 'mudou' ? { trocou: true } : {}), ...(proximos ? { proximos } : {}) } });
+    await lida; // o pedido já saiu; o resultado espera a janela que o dono está lendo
     if (data?.avisada) { toast('A pessoa foi avisada no WhatsApp ✅', 'ok'); return depois(); }
     if (b.clients?.phone) return tellByHand(b, kind, depois, error ? 'Não consegui avisar agora.' : data?.aviso, proximos);
     toast('A pessoa NÃO foi avisada pelo WhatsApp.', 'warn'); depois();
@@ -3006,8 +3007,9 @@
       go(S.tab, { quiet: true, keepScroll: true });
       const vaga = () => offerWaitlist(b); // o horário antigo ficou livre
       const soPessoa = starts.getTime() === new Date(b.starts_at).getTime(); // mesma hora, outra pessoa: antes a mensagem não dizia com quem
-      const segue = () => { if (f.get('avisar')) tellClient({ ...b, ...novo, trocou: !!b.staff_id && staffId !== b.staff_id }, soPessoa ? 'pessoa' : 'mudou', vaga, mais.made.length).catch(fatal); else vaga(); };
-      if (parados.length) stayed(mais.made.length + 1, parados, p.time, segue); else segue(); // antes era um aviso de passagem, e o da lista de espera cobria ele na hora
+      const lida = parados.length ? new Promise((ok) => stayed(mais.made.length + 1, parados, p.time, ok)) : null; // antes era um aviso de passagem, e o da lista de espera cobria ele na hora
+      // 02/01: o aviso esperava o "Entendi". Quem fechava o app com a janela aberta deixava o cliente sem saber que o horário mudou.
+      if (f.get('avisar')) tellClient({ ...b, ...novo, trocou: !!b.staff_id && staffId !== b.staff_id }, soPessoa ? 'pessoa' : 'mudou', vaga, mais.made.length, lida).catch(fatal); else if (lida) lida.then(vaga); else vaga();
       return false;
     } });
     let seq = 0;
