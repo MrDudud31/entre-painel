@@ -28,14 +28,14 @@
 <link rel="stylesheet" href="v5/site.css?v=20261231f">
 <link rel="stylesheet" href="v5/ousado.css?v=20261231f">
 <style>.telinha,.c-barra,.c-cinema{display:none}</style>
-<link rel="stylesheet" href="v6/cel.css?v=20270101a">
+<link rel="stylesheet" href="v6/cel.css?v=20270102b">
 <!-- Cadastro ligado, igual ao que está no ar. Ele só cria conta em useentre.com.br; em outro endereço, a janela leva para lá -->
 <script>window.ENTRE_SIGNUP_READY=true;</script>
 <script>try{localStorage.removeItem('entre-preview-v4')}catch(e){}</script>
 <script defer src="v4/entre.js?v=20270102a"></script>
 <script defer src="v5/pagina.js?v=20270102a"></script>
 <script defer src="v5/ousado.js?v=20270101a"></script>
-<script defer src="v6/cel.js?v=20270101a"></script>
+<script defer src="v6/cel.js?v=20270102b"></script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Entre","url":"https://useentre.com.br/","applicationCategory":"BusinessApplication","operatingSystem":"Web","inLanguage":"pt-BR","description":"Secretária com IA que atende no WhatsApp e marca o horário para quem trabalha com hora marcada.","offers":[{"@type":"Offer","name":"Start","description":"Por mês, com 100 conversas","price":"79","priceCurrency":"BRL"},{"@type":"Offer","name":"Pro","description":"Por mês, com 250 conversas","price":"149","priceCurrency":"BRL"},{"@type":"Offer","name":"Max","description":"Por mês, com 500 conversas","price":"229","priceCurrency":"BRL"}]}</script>
 </head>
 <body>
@@ -476,92 +476,77 @@
 <!-- CELULAR. Página própria do celular (até 760 px). O computador continua com o que está acima. Estilo em v6/cel.css, programa em v6/cel.js -->
 <div class="telinha" id="cel" role="main">
 
-<svg style="display:none" aria-hidden="true"><symbol id="denovo" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 1 2.200 5.100M5 18v-4.500h4.500"/></symbol></svg>
 <section class="c-noite" id="c-inicio" aria-label="Início">
-<div class="c-ceu" aria-hidden="true"><i class="c-estrelas"></i><i class="c-aurora"></i><i class="c-dia"></i></div>
+<div class="c-ceu" aria-hidden="true"><i class="c-estrelas"></i><i class="c-dia"></i><i class="c-luz"></i><i class="c-luz c-luz2"></i></div>
 <div class="c-topo"><a class="c-marca" href="#c-inicio"><img src="icon.svg" alt="" width="34" height="34">Entre</a><a class="c-entrar" href="https://useentre.com.br/app/">Entrar</a></div>
+<div class="c-cena" role="group" aria-label="Exemplo: pedidos que chegaram durante a noite">
+<div class="c-relogio"><p class="c-hora" aria-hidden="true">8:00</p><div class="c-linha" aria-hidden="true"><i></i></div><input type="range" min="0" max="559" step="1" value="559" aria-label="Arraste para passar a noite" aria-valuetext="8h00"></div>
+<p class="c-data">Exemplo<span>. Toque num pedido</span></p>
+<div class="c-aviso" data-min="0"><button type="button" aria-expanded="false" aria-controls="c-papo1"><img src="icon.svg" alt="" width="38" height="38"><span><b>Novo pedido</b>Rafael, corte, hoje às 10h</span><small>22h41</small></button><div class="c-abre" id="c-papo1"><div><p class="c-b">Quanto é o corte?</p><p class="c-b ela">R$&nbsp;45. Amanhã às 10h, pode ser?</p><p class="c-b">Pode sim!</p></div></div></div>
+<div class="c-aviso" data-min="77"><button type="button" aria-expanded="false" aria-controls="c-papo2"><img src="icon.svg" alt="" width="38" height="38"><span><b>Novo pedido</b>Helena, escova, hoje às 15h</span><small>23h58</small></button><div class="c-abre" id="c-papo2"><div><p class="c-b">Oi! Tem escova amanhã de tarde?</p><p class="c-b ela">Tenho às 14h e às 15h.</p><p class="c-b">15h, por favor</p></div></div></div>
+<div class="c-aviso" data-min="459"><button type="button" aria-expanded="false" aria-controls="c-papo3"><img src="icon.svg" alt="" width="38" height="38"><span><b>Novo pedido</b>Bruna, unha, hoje às 11h</span><small>6h20</small></button><div class="c-abre" id="c-papo3"><div><p class="c-b">Oi, acordei cedo. Faz unha?</p><p class="c-b ela">Faço sim, R$&nbsp;35. Tem hoje às 11h.</p><p class="c-b">Quero!</p></div></div></div>
+</div>
 <div class="c-frase">
 <h1>Você dorme.<br>Ela atende.</h1>
 <p class="c-oque">Secretária com IA no WhatsApp, para quem atende com hora marcada.</p>
+<button type="button" class="c-btn c-verde" data-plan="Pro">Testar 7 dias grátis</button>
 <p class="c-preco">Sem cartão. Depois, a partir de R$&nbsp;79/mês.</p>
-<div class="c-lua" aria-hidden="true"><i></i><img src="v6/balao.webp" alt="" width="390" height="283" fetchpriority="high"></div>
-</div>
-<div class="c-cena" role="group" aria-label="Exemplo de uma noite com a secretária">
-<div class="c-conversas" aria-live="off">
-<div class="c-conv on" data-de="0" data-ate="270"><p class="c-b on" data-de="0">Quanto é o corte?</p><p class="c-b ela" data-de="45">R$ 45. Amanhã às 10h, pode ser?</p><p class="c-b" data-de="160">Pode sim!</p></div>
-<div class="c-conv" data-de="270" data-ate="560"><p class="c-b" data-de="275">Oi! Tem escova de tarde?</p><p class="c-b ela" data-de="350">Tenho às 14h e às 15h.</p><p class="c-b" data-de="440">15h, por favor</p></div>
-<div class="c-conv" data-de="560" data-ate="860"><p class="c-b" data-de="565">Oi, acordei cedo. Faz unha?</p><p class="c-b ela" data-de="645">Faço sim, R$ 35. Tem às 11h.</p><p class="c-b" data-de="735">Quero!</p></div>
-<div class="c-conv c-manha" data-de="860"><p class="c-bomdia" data-de="865"><b>Bom dia.</b> <span>Chegaram três pedidos.</span></p><button type="button" class="c-sim" data-de="890">Confirmar os três</button></div>
-</div>
-<p class="c-amanha"><b>Sua agenda de amanhã</b><span>Exemplo</span></p>
-<ul class="c-vagas">
-<li data-de="215"><b>10h</b><span>Livre</span><span>Rafael, corte</span></li>
-<li data-de="800"><b>11h</b><span>Livre</span><span>Bruna, unha</span></li>
-<li><b>14h</b><span>Livre</span></li>
-<li data-de="500"><b>15h</b><span>Livre</span><span>Helena, escova</span></li>
-</ul>
-<div class="c-passa"><div class="c-trilho"><i class="c-cheio"></i><span class="c-dica" aria-hidden="true">arraste e passe a noite</span><span class="c-hora" aria-hidden="true">22:41</span><input type="range" min="0" max="1000" step="10" value="0" aria-label="Passar a noite" aria-valuetext="22h41"></div>
-<button type="button" class="c-pausa" aria-label="Pausar a cena"><svg aria-hidden="true"><use href="#pausa"/></svg></button></div>
 </div>
 </section>
 
-<section class="c-falar" id="c-falar" aria-labelledby="ct-falar">
-<h2 id="ct-falar">Faça uma pergunta para ela</h2>
-<p class="c-lead">É a secretária de verdade, num salão de teste do Entre. Ela responde no seu WhatsApp.</p>
-<div class="c-zap">
-<div class="c-zapTopo"><span><img src="v6/balao.webp" alt="" width="390" height="283" loading="lazy"></span><p><b>Salão de teste</b>(11) 5296-0915</p></div>
-<div class="c-tela"><p class="c-b" id="c-msg">Oi! Tem corte amanhã?</p></div>
-<div class="c-fichas" role="group" aria-label="Escolha a pergunta"><button type="button" aria-pressed="true">Oi! Tem corte amanhã?</button><button type="button" aria-pressed="false">Quanto é pé e mão?</button><button type="button" aria-pressed="false">Vocês abrem sábado?</button></div>
-<a class="c-btn c-verde" id="c-manda" href="https://wa.me/551152960915?text=Oi%21%20Tem%20corte%20amanh%C3%A3%3F" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#chat"/></svg>Perguntar no WhatsApp</a>
-<p class="c-mini">A mensagem só vai quando você enviar. Áudio também vale: ela ouve e responde por escrito.</p>
-</div>
-<button type="button" class="c-filme"><img src="v6/capa-mini.webp" alt="" width="300" height="200" loading="lazy"><span><b>Uma noite em 28 segundos</b>Assistir ao vídeo</span><svg aria-hidden="true"><use href="#segue"/></svg></button>
+<section class="c-frase1 c-cinza" id="c-como">
+<h2>Cliente não espera.</h2>
+<p class="c-lead">Chamou às 22h41 e ninguém respondeu? Procura outro. Ela responde na hora, dia e noite.</p>
+<p class="c-mini">Conversa de exemplo.</p>
+<div class="c-tel"><div class="c-apar"><div class="c-status" style="background:#f0ebe3" aria-hidden="true"><b>22:41</b><i></i></div><div class="c-zapTela"><p class="c-b">Oi! Tem escova amanhã às 10h?</p><p class="c-b ela">Tenho sim, R$&nbsp;60. Posso pedir esse horário para você?</p><p class="c-b">Pode!</p><p class="c-b ela">Pedido feito. Assim que confirmarem, eu te aviso.</p></div></div></div>
 </section>
 
-<section class="c-como" id="c-como" aria-labelledby="ct-como">
-<h2 id="ct-como">Como fica no seu dia</h2>
-<ol class="c-cartoes" tabindex="0" aria-label="Cinco passos. Arraste para o lado">
-<li><h3>Crie a conta</h3><p>Só e&#8209;mail e senha, sem cartão.</p><img src="v5/tela-1-celular.webp" alt="Tela de criar conta do Entre" width="780" height="1688" loading="lazy"></li>
-<li><h3>Coloque seus serviços</h3><p>Nome, duração, preço e os dias em que você atende.</p><img src="v5/tela-2a.webp" alt="Tela de serviços e preços no app" width="780" height="1688" loading="lazy"></li>
-<li><h3>A gente conecta o número</h3><p>Ela usa um número só dela. A equipe do Entre faz com você, em uns 15 minutos.</p><img src="v5/tela-3.webp" alt="Tela de pedir a conexão do WhatsApp no app" width="780" height="1688" loading="lazy"></li>
-<li><h3>Confirme com um toque</h3><p>O pedido chega com nome, serviço, horário e preço.</p><img src="v5/tela-4.webp" alt="Tela inicial do app com um pedido novo para confirmar" width="780" height="1688" loading="lazy"></li>
-<li><h3>Entre na conversa</h3><p>Quando não sabe, ela chama você. Respondeu, ela fica quieta com esse cliente por 12 horas.</p><img src="v5/tela-5.webp" alt="Tela de conversa no app, com a secretária pedindo ajuda" width="780" height="1688" loading="lazy"></li>
-</ol>
-<div class="c-pontos" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-<p class="c-mini c-meio">Telas do app, com dados de exemplo.</p>
+<section class="c-frase1">
+<h2>Você só confirma.</h2>
+<p class="c-lead">O pedido chega com nome, serviço, horário e preço.</p>
+<p class="c-mini">Telas do app, com dados de exemplo.</p>
+<div class="c-tel"><div class="c-apar"><div class="c-status" style="background:#1e7a59" aria-hidden="true"><b>20:15</b><i></i></div><img src="v5/tela-4.webp" alt="Tela inicial do app com um pedido novo para confirmar" width="780" height="1688" loading="lazy"></div></div>
+</section>
+
+<section class="c-frase1 c-cinza">
+<h2>Ela sabe os seus preços.</h2>
+<p class="c-lead">Você cadastra serviço, preço e horário uma vez. Ela usa o que está lá.</p>
+<div class="c-tel"><div class="c-apar"><div class="c-status" style="background:#1e7a59" aria-hidden="true"><b>20:16</b><i></i></div><img src="v5/tela-2a.webp" alt="Tela de serviços e preços no app" width="780" height="1688" loading="lazy"></div></div>
+</section>
+
+<section class="c-frase1">
+<h2>Não sabe? Chama você.</h2>
+<p class="c-lead">Você responde ali mesmo, e ela fica quieta com esse cliente por 12 horas.</p>
+<div class="c-tel"><div class="c-apar"><div class="c-status" style="background:#1e7a59" aria-hidden="true"><b>23:46</b><i></i></div><img src="v5/tela-5.webp" alt="Tela de conversa no app, com a secretária pedindo ajuda" width="780" height="1688" loading="lazy"></div></div>
+</section>
+
+<section class="c-falar c-cinza" id="c-falar" aria-labelledby="ct-falar">
+<img class="c-masc" src="v6/balao.webp" alt="" width="390" height="283" loading="lazy">
+<h2 id="ct-falar">Converse com ela.</h2>
+<p class="c-lead">É a secretária de verdade, num salão de teste do Entre: (11)&nbsp;5296-0915.</p>
+<a class="c-btn c-verde" href="https://wa.me/551152960915?text=Oi%21%20Tem%20corte%20amanh%C3%A3%3F" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#chat"/></svg>Chamar no WhatsApp</a>
+<p class="c-mini">A mensagem só vai quando você enviar.</p>
+<button type="button" class="c-filme">Ver o vídeo de 28 segundos<svg aria-hidden="true"><use href="#segue"/></svg></button>
 </section>
 
 <section class="c-planos" id="c-planos" aria-labelledby="ct-planos">
-<h2 id="ct-planos">Pedido às 22h41. Quem fica sabendo?</h2>
-<p class="c-lead">A secretária responde na hora nos três planos.</p>
-<div class="c-seg" role="tablist" aria-label="Planos"><i aria-hidden="true"></i>
-<button type="button" role="tab" id="ca-pro" aria-controls="cp-pro" aria-selected="true">Pro<small>R$&nbsp;149</small></button><button type="button" role="tab" id="ca-max" aria-controls="cp-max" aria-selected="false" tabindex="-1">Max<small>R$&nbsp;229</small></button><button type="button" role="tab" id="ca-start" aria-controls="cp-start" aria-selected="false" tabindex="-1">Start<small>R$&nbsp;79</small></button></div>
-<div class="c-fila">
-<div class="c-plano c-pro" id="cp-pro" role="tabpanel" aria-labelledby="ca-pro">
-<div class="c-avisos"><div class="c-aviso"><img src="icon.svg" alt="" width="36" height="36"><p><b>Novo pedido</b>Helena, escova, terça 15h</p><small>agora</small></div></div>
-<h3>Você, na hora</h3><p class="c-valor"><b>R$&nbsp;149</b> por mês</p>
-<ul><li><span><b>250 conversas</b> por mês, umas 8 pessoas por dia</span></li><li><span><b>Notificação no seu celular</b> a cada pedido</span></li><li><span><b>Até 3 profissionais</b> na agenda. Você e mais 2 no app</span></li><li><span><b>Resumo da semana</b>, domingo às 20h</span></li></ul>
-<button type="button" class="c-btn c-cobre" data-plan="Pro">Testar o Pro</button>
-<p class="c-mini">7 dias grátis, sem cartão. Se você não escolher um plano depois, a secretária só para. Nada é cobrado.</p></div>
-<div class="c-plano c-max" id="cp-max" role="tabpanel" aria-labelledby="ca-max">
-<div class="c-avisos c-dois"><div class="c-aviso"><img src="icon.svg" alt="" width="36" height="36"><p><b>Seu celular</b>Novo pedido: Helena, 15h</p><small>22:41</small></div><div class="c-aviso"><img src="icon.svg" alt="" width="36" height="36"><p><b>Celular da Carla</b>Novo horário com você: 15h</p><small>22:42</small></div></div>
-<h3>Você e a equipe</h3><p class="c-valor"><b>R$&nbsp;229</b> por mês</p>
-<ul><li><span><b>500 conversas</b> por mês, umas 16 pessoas por dia</span></li><li><span><b>Notificação para a equipe</b>, cada um com os horários dele. Até 30 pessoas no app</span></li><li><span><b>Resumo todo dia</b> às 20h, e o da semana no domingo</span></li><li><span><b>Profissionais sem limite</b> na agenda, e revisão do mês com o Eduardo, por chamada</span></li></ul>
-<button type="button" class="c-btn c-cobre" data-plan="Max">Testar o Max</button>
-<p class="c-mini">7 dias grátis, sem cartão. Se você não escolher um plano depois, a secretária só para. Nada é cobrado.</p></div>
-<div class="c-plano c-start" id="cp-start" role="tabpanel" aria-labelledby="ca-start">
-<div class="c-avisos"><p class="c-nada">O celular não avisa. O pedido espera no app.</p></div>
-<h3>Você, quando abrir</h3><p class="c-valor"><b>R$&nbsp;79</b> por mês</p>
-<ul><li><span><b>100 conversas</b> por mês, umas 3 pessoas por dia</span></li><li><span><b>Pedidos no app</b>, sem notificação no celular</span></li><li><span><b>1 profissional</b> na agenda, e só você no app</span></li><li><span><b>A mesma secretária</b> dos outros planos</span></li></ul>
-<button type="button" class="c-btn c-verde" data-plan="Start">Testar o Start</button>
-<p class="c-mini">7 dias grátis, sem cartão. Por R$&nbsp;2,33 a mais por dia, o Pro avisa cada pedido no seu celular.</p></div>
-</div>
+<h2 id="ct-planos">Compare os planos.</h2>
+<p class="c-lead">7 dias grátis em todos, sem cartão.</p>
+<table class="c-comp">
+<thead><tr><th scope="col"><b>Start</b><span>R$&nbsp;79</span><small>por mês</small><button type="button" data-plan="Start" aria-label="Testar o Start">Testar</button></th><th scope="col"><b>Pro</b><span>R$&nbsp;149</span><small>por mês</small><button type="button" data-plan="Pro" aria-label="Testar o Pro">Testar</button></th><th scope="col"><b>Max</b><span>R$&nbsp;229</span><small>por mês</small><button type="button" data-plan="Max" aria-label="Testar o Max">Testar</button></th></tr></thead>
+<tbody class="c-num"><tr><th colspan="3" scope="rowgroup">Conversas por mês</th></tr><tr><td>100</td><td>250</td><td>500</td></tr></tbody>
+<tbody class="c-num"><tr><th colspan="3" scope="rowgroup">Pessoas por dia, mais ou menos</th></tr><tr><td>3</td><td>8</td><td>16</td></tr></tbody>
+<tbody class=""><tr><th colspan="3" scope="rowgroup">Pedido novo avisa</th></tr><tr><td>só no app</td><td>no seu celular</td><td>no celular da equipe</td></tr></tbody>
+<tbody class="c-num"><tr><th colspan="3" scope="rowgroup">Profissionais na agenda</th></tr><tr><td>1</td><td><small>até </small>3</td><td><small>sem limite</small></td></tr></tbody>
+<tbody class="c-num"><tr><th colspan="3" scope="rowgroup">Pessoas que entram no app</th></tr><tr><td>1</td><td>3</td><td><small>até </small>30</td></tr></tbody>
+<tbody class=""><tr><th colspan="3" scope="rowgroup">Resumo dos atendimentos</th></tr><tr><td>não tem</td><td>domingo às 20h</td><td>todo dia às 20h</td></tr></tbody>
+</table>
 <details class="c-todos"><summary>O que vem nos três planos</summary><ul><li>Secretária no WhatsApp, dia e noite</li><li>Mensagens do WhatsApp já no preço</li><li>Agenda e pedidos no app</li><li>Lembrete na véspera</li><li>Lista de espera</li><li>Link de agendamento</li><li>Configuração por chamada, com a equipe do Entre</li><li>Pacote extra de 100 conversas por R$&nbsp;79, se precisar</li></ul></details>
-<p class="c-mini">Uma conversa é uma pessoa em um dia, mesmo que ela mande várias mensagens. Sem fidelidade: você cancela pelo app. Avisos de exemplo.</p>
+<p class="c-mini">Se você não assinar, nada é cobrado. Sem fidelidade: você cancela pelo app. Uma conversa é uma pessoa em um dia, mesmo que ela mande várias mensagens. No Max, cada um recebe os avisos dos horários dele, o resumo da semana também chega no domingo e, uma vez por mês, tem uma revisão por chamada.</p>
 </section>
 
 <section class="c-duvidas" id="c-duvidas" aria-labelledby="ct-duvidas">
-<h2 id="ct-duvidas">Pode perguntar</h2>
+<h2 id="ct-duvidas">Dúvidas.</h2>
 <div class="c-chat">
 <details><summary>O teste grátis pede cartão?</summary><p>Não. São 7 dias sem pagar nada, e eles só começam a contar quando o WhatsApp da secretária estiver conectado. O cartão só entra se você decidir assinar. Quem não assina não é cobrado, e a secretária para de responder. O teste vale uma vez por conta.</p></details>
 <details><summary>E se ela responder errado?</summary><p>Ela é orientada a usar só os preços e horários que você cadastrou, e o que não sabe passa para você. Mesmo assim, é uma inteligência artificial e pode errar. Por isso o horário só vale depois que você confirma, a não ser que você ligue a confirmação automática. E dá para assumir a conversa quando quiser.</p></details>
@@ -582,8 +567,8 @@
 <section class="c-fim" id="c-fim" aria-labelledby="ct-fim">
 <div class="c-sol" aria-hidden="true"><img src="v6/balao.webp" alt="" width="390" height="283" loading="lazy"></div>
 <h2 id="ct-fim">A próxima noite pode ser dela.</h2>
-<p>Teste por 7 dias, sem cartão. Eles só começam a contar quando o WhatsApp dela estiver conectado.</p>
-<button type="button" class="c-btn c-cobre" data-plan="Pro">Testar 7 dias grátis</button>
+<p>A equipe do Entre conecta o número e configura o app com você, por chamada. Os 7 dias grátis só começam com o WhatsApp dela conectado.</p>
+<button type="button" class="c-btn c-verde" data-plan="Pro">Testar 7 dias grátis</button>
 </section>
 
 <div class="c-pe">
@@ -593,12 +578,12 @@
 </div>
 </div>
 
-<nav class="c-barra" aria-label="Menu"><i class="c-marca-aba" aria-hidden="true"></i>
-<a href="#c-inicio" aria-current="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.2A8 8 0 1 1 10 4.3a6.4 6.4 0 0 0 9.5 9.9z"/></svg>Início</a>
-<a href="#c-falar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14a2.5 2.5 0 0 1 2.500 2.500v7.500a2.500 2.500 0 0 1-2.500 2.500h-7l-5 4v-4h-2a2.500 2.500 0 0 1-2.500-2.500v-7.500a2.500 2.500 0 0 1 2.500-2.500zM8 10.800h.01M12 10.800h.01M16 10.800h.01"/></svg>Falar</a>
-<button type="button" data-plan="Pro"><b>Testar</b>7 dias grátis</button>
-<a href="#c-planos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M6 4h12M3 12h18"/></svg>Planos</a>
-<a href="#c-duvidas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.600 9.500a2.500 2.500 0 1 1 3.600 2.200c-.8.4-1.200.9-1.200 1.800M12 16.700h.01"/></svg>Dúvidas</a>
+<nav class="c-barra c-so" aria-label="Menu"><div class="c-vidro"><i class="c-gota" aria-hidden="true"></i>
+<a draggable="false" href="#c-inicio" aria-current="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.2A8 8 0 1 1 10 4.3a6.4 6.4 0 0 0 9.5 9.9z"/></svg>Início</a>
+<a draggable="false" href="#c-falar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14a2.5 2.5 0 0 1 2.500 2.500v7.500a2.500 2.500 0 0 1-2.500 2.500h-7l-5 4v-4h-2a2.500 2.500 0 0 1-2.500-2.500v-7.500a2.500 2.500 0 0 1 2.500-2.500zM8 10.800h.01M12 10.800h.01M16 10.800h.01"/></svg>Falar</a>
+<a draggable="false" href="#c-planos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M6 4h12M3 12h18"/></svg>Planos</a>
+<a draggable="false" href="#c-duvidas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.600 9.500a2.500 2.500 0 1 1 3.600 2.200c-.8.4-1.200.9-1.200 1.800M12 16.700h.01"/></svg>Dúvidas</a></div>
+<button type="button" class="c-testar" data-plan="Pro"><span><b>Testar</b>7 dias grátis</span></button>
 </nav>
 
 <div class="c-cinema" id="c-cinema" role="dialog" aria-modal="true" aria-label="Vídeo do Entre" hidden><video playsinline controls preload="none" poster="v5/capa.webp" aria-label="Vídeo: o salão fecha, a secretária responde o WhatsApp a noite toda e, de manhã, a dona confirma os pedidos no app"></video><button type="button" aria-label="Fechar o vídeo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
