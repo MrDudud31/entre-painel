@@ -4919,30 +4919,98 @@
     return falta ? `${quer} não está livre: escolha outra hora. ` : '';
   }
 
+  /** A parte visual de "Marcar horário" (02/01/2027): botões de hora e a busca de quem já veio. Quem grava continua lendo os campos do formulário. */
+  function bindMarcar(form) {
+    const horas = $('#horas', form), nome = form.elements.name, fone = form.elements.phone, caixa = $('#jaVeio', form), foneBox = $('#foneBox', form);
+    let todas = false, aviso = false, gente = null, deQuem = '', seq = 0;
+    const junta = $('#joinSvc', form)?.parentElement; if (junta) $('.mais-op summary', form).after(junta); // raro: sai do meio do caminho
+    // ---- Horas: as 3 primeiras livres (ou a escolhida), e "Mais" abre o dia inteiro. O select escondido continua sendo quem vale.
+    form._horas = (mudou = aviso) => {
+      aviso = mudou;
+      const esperando = form.slot.options.length === 1 && form.slot.value.startsWith('Carregando'), sel = form.slot.value;
+      horas.classList.toggle('espera', esperando);
+      if (esperando) { if (!horas.children.length) horas.innerHTML = '<span class="hint">Procurando horários…</span>'; return; } // os botões de antes ficam no lugar: a janela não pula
+      const livres = [...form.slot.options].map((o) => o.value).filter((v) => /^\d\d:\d\d$/.test(v));
+      let l = todas ? livres : livres.slice(0, 3);
+      if (!todas && livres.includes(sel) && !l.includes(sel)) l = [...l.slice(0, 2), sel];
+      const mais = !todas && livres.length > 3;
+      horas.innerHTML = l.map((h) => `<button type="button" class="btn small ${h === sel ? 'primary' : 'ghost'}" data-hora="${h}" aria-pressed="${h === sel}">${h}</button>`).join('')
+        + (mais ? '<button type="button" class="btn small ghost" data-mais>Mais</button>' : `<button type="button" class="btn small ${sel === 'outro' ? 'primary' : 'ghost'}" data-hora="outro" aria-pressed="${sel === 'outro'}">Encaixe</button>`);
+      form.classList.toggle('mostra-vagas', todas || !livres.length);
+      $('#slotHint', form).hidden = !(todas || aviso || !livres.length); // dia comum: os botões já dizem tudo
+      const quem = form.staff.value ? [] : form._slots.find((x) => x.time === sel)?.staffIds || [], q = $('#quemHora', form);
+      q.hidden = quem.length < 1 || form.staff.closest('label').hidden;
+      q.textContent = q.hidden ? '' : `Às ${sel}: ${quem.map(staffName).join(' ou ')}.`;
+    };
+    horas.onclick = (e) => {
+      const b = e.target.closest('button'); if (!b || horas.classList.contains('espera')) return;
+      if (b.dataset.mais != null) { todas = true; form._horas(); $('button', horas)?.focus(); return; }
+      form.slot.value = b.dataset.hora; aviso = false; form.slot.onchange();
+      if (b.dataset.hora === 'outro') form.elements.time.focus(); else $(`[data-hora="${b.dataset.hora}"]`, horas)?.focus();
+    };
+    // ---- Quem já veio: aparece ao digitar 2 letras do nome ou 4 números do telefone.
+    const lista = () => (gente ??= allRows(() => sb.from('clients').select('id, name, phone, username').eq('business_id', S.biz.id).order('id')).then((r) => { if (r.error) { gente = null; return []; } return r.data; }, () => { gente = null; return []; }));
+    const fecha = () => { caixa.innerHTML = ''; foneBox.hidden = false; };
+    const usa = (c) => {
+      seq++; nome.value = c.name || clientLabel(c); fone.value = c.phone ? phoneText(c.phone) : ''; deQuem = fone.value; form._cli = c.id;
+      fecha(); fone.dispatchEvent(new Event('input'));
+    };
+    const procura = async () => {
+      const t = normName(nome.value), d = /[a-z]/i.test(nome.value) ? '' : nome.value.replace(/\D/g, ''), n = ++seq;
+      if (t.length < 2 || (d && d.length < 4)) return fecha();
+      const todos = await lista(); if (n !== seq || !form.isConnected) return;
+      const l = todos.filter((c) => (d ? String(c.phone || '').includes(d) : ` ${normName(c.name || c.username)}`.includes(` ${t}`))).slice(0, 3);
+      if (!l.length) return fecha();
+      foneBox.hidden = !fone.value;
+      caixa.innerHTML = l.map((c) => `<button type="button" class="ja-veio" data-cli="${c.id}"><span><b>${esc(clientLabel(c))}</b><small>${esc(c.phone ? phoneText(c.phone) : 'sem telefone')}</small></span><i>Usar</i></button>`).join('');
+      $$('[data-cli]', caixa).forEach((b) => { b.onclick = () => usa(l.find((c) => c.id === b.dataset.cli)); });
+      // Quantas vezes veio: ajuda a separar duas pessoas com o mesmo nome. Se falhar, fica sem o número.
+      const { data } = await sb.from('bookings').select('client_id').eq('business_id', S.biz.id).eq('status', 'done').in('client_id', l.map((c) => c.id)).limit(1000);
+      if (n !== seq || !data) return;
+      for (const c of l) { const v = data.filter((x) => x.client_id === c.id).length, e = $(`[data-cli="${c.id}"] small`, caixa); if (v && e) e.textContent += ` · veio ${v} ${v === 1 ? 'vez' : 'vezes'}`; }
+    };
+    nome.addEventListener('input', () => {
+      // Trocou o nome depois de escolher alguém: o telefone daquela pessoa sai junto, senão o horário iria para a ficha errada.
+      if (form._cli) { form._cli = null; if (fone.value === deQuem) { fone.value = ''; fone.dispatchEvent(new Event('input')); } }
+      procura().catch(() => fecha());
+    });
+    fone.addEventListener('input', () => { if (form._cli && fone.value !== deQuem) form._cli = null; });
+    // Digitou um telefone que ainda não está na lista: ele vai para o campo certo, e o nome fica por escrever.
+    nome.addEventListener('change', () => { const v = nome.value.trim(); if (/^[\d\s()+.-]+$/.test(v) && v.replace(/\D/g, '').length >= 10 && !caixa.children.length && !fone.value) { fone.value = v; nome.value = ''; fone.dispatchEvent(new Event('input')); } });
+  }
+
   function newBooking(date, pre = {}) {
     const act = S.services.filter((s) => s.active);
     if (!act.length) { toast('Ative pelo menos um serviço em Ajustes primeiro.', 'warn'); return go('ajustes', { open: 'servicos' }); }
     // Veio da agenda em colunas: começa por um serviço que essa pessoa faz
     if (!pre.service_id && pre.staff_id) pre = { ...pre, service_id: act.find((s) => staffFor(s.id).includes(pre.staff_id))?.id };
     const novoId = newId();
+    // 02/01/2027 (desenho aprovado pelo Eduardo): o cliente vem primeiro, as horas são botões e o que é raro fica em "Mais opções".
+    // Os campos são os mesmos de antes; quem desenha os botões e procura o cliente é o bindMarcar.
     const form = sheet('Marcar horário', `
+      <label>Cliente<input name="name" required maxlength="80" autocomplete="off" placeholder="Nome ou telefone" value="${esc(pre.name || '')}"></label>
+      <div id="jaVeio" aria-live="polite"></div>
+      <label id="foneBox">WhatsApp (opcional)<input name="phone" inputmode="tel" placeholder="(11) 91234-5678" value="${esc(pre.phone ? phoneText(pre.phone) : '')}"></label>
+      <label class="switch" id="tellNew" hidden><input type="checkbox" name="avisar" ${pre.waitId || store.get('avisarNovo') === '1' ? 'checked' : ''}><span>Avisar a pessoa no WhatsApp</span></label>
       ${svcPickHtml(act, pre.service_id)}
       <p class="hint" id="svcTotal" hidden></p>
-      <label>Com quem<select name="staff"></select></label>
+      <label ${(S.staff || []).filter((p) => p.active).length > 1 ? '' : 'hidden'}>Com quem<select name="staff"></select></label>
       <label>Dia<input type="date" name="date" value="${date}" required></label>
-      <label>Horário<select name="slot"></select></label>
-      <label class="other-time" hidden>Outro horário (encaixe)<input type="time" name="time" step="300"></label>
+      <p class="label" id="horasT">Horário</p>
+      <div id="horas" role="group" aria-labelledby="horasT"></div>
+      <select name="slot" hidden aria-hidden="true" tabindex="-1"></select>
+      <label class="other-time" hidden>Que horas? (encaixe)<input type="time" name="time" step="300"></label>
+      <p class="hint" id="quemHora" hidden></p>
       <p class="hint" id="slotHint"></p>
       ${vagasHtml}
       <button type="button" class="btn ghost block" id="toWait" hidden>Colocar na lista de espera</button>
-      <div class="two"><label>Repetir<select name="repeat"><option value="0">Não repetir</option><option value="7">Toda semana</option><option value="14">A cada 2 semanas</option><option value="28">A cada 4 semanas</option></select></label>
-        <label class="rep-times" hidden>Quantas vezes<select name="times">${[2, 3, 4, 5, 6, 8, 10, 12].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n} vezes</option>`).join('')}</select></label></div>
-      <label>Nome<input name="name" required maxlength="80" value="${esc(pre.name || '')}"></label>
-      <label>WhatsApp (opcional)<input name="phone" inputmode="tel" placeholder="(11) 91234-5678" value="${esc(pre.phone ? phoneText(pre.phone) : '')}"></label>
-      <label class="switch"><input type="checkbox" name="outra"><span>É para outra pessoa (filho, mãe…)</span></label>
-      <label id="paraBox" hidden>Nome de quem vem<input name="para" maxlength="80" autocomplete="off"></label>
-      <label class="switch" id="tellNew" hidden><input type="checkbox" name="avisar" ${pre.waitId || store.get('avisarNovo') === '1' ? 'checked' : ''}><span>Avisar a pessoa no WhatsApp</span></label>
-      <label>Observação (opcional)<input name="note" maxlength="200"></label>`, { submitText: 'Marcar', onSubmit: async (f) => {
+      <details class="mais-op"><summary><span><b>Mais opções</b><small>Repetir toda semana, outro serviço, observação…</small></span></summary>
+        <div class="two"><label>Repetir<select name="repeat"><option value="0">Não repetir</option><option value="7">Toda semana</option><option value="14">A cada 2 semanas</option><option value="28">A cada 4 semanas</option></select></label>
+          <label class="rep-times" hidden>Quantas vezes<select name="times">${[2, 3, 4, 5, 6, 8, 10, 12].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n} vezes</option>`).join('')}</select></label></div>
+        <label class="switch"><input type="checkbox" name="outra"><span>É para outra pessoa (filho, mãe…)</span></label>
+        <label id="paraBox" hidden>Nome de quem vem<input name="para" maxlength="80" autocomplete="off"></label>
+        <label>Observação (opcional)<input name="note" maxlength="200"></label>
+      </details>`, { submitText: 'Marcar', onSubmit: async (f) => {
       let svc = chosen();
       const chosenStaff = f.get('staff') || null;
       const day = String(f.get('date'));
@@ -4965,7 +5033,7 @@
       const name = String(f.get('name')).trim(), para = f.get('outra') ? String(f.get('para') || '').trim() : '';
       if (f.get('outra') && para.length < 2) throw new Error('Escreva o nome de quem vem.');
       const note = [String(f.get('note') || '').trim(), para && !phoneDigits(f.get('phone')) ? `Quem marcou: ${name}` : ''].filter(Boolean).join(' · '); // sem telefone não há ficha para guardar esse nome
-      const fone = foneCerto(f.get('phone')), clientId = fone ? await clientFor(fone, name) : pre.phone ? null : pre.client_id || null; // da lista de espera, quem esconde o número no WhatsApp: sem isto o horário ficava sem ficha
+      const fone = foneCerto(f.get('phone')), clientId = fone ? await clientFor(fone, name) : form._cli || (pre.phone ? null : pre.client_id || null); // da lista de espera, quem esconde o número no WhatsApp: sem isto o horário ficava sem ficha
       const avisa = !$('#tellNew', form).hidden && !!f.get('avisar') && starts > new Date();
       if (!$('#tellNew', form).hidden && !pre.waitId) store.set('avisarNovo', f.get('avisar') ? '1' : ''); // lembra a escolha neste aparelho
       const linha = {
@@ -5030,7 +5098,7 @@
       const day = form.date.value;
       const hint = $('#slotHint', form);
       if (!day) return;
-      form.slot.innerHTML = '<option>Carregando…</option>';
+      form.slot.innerHTML = '<option>Carregando…</option>'; form._horas?.();
       const staffIds = form.staff.value ? [form.staff.value] : ids;
       const busyRows = await busyOn(day);
       if (seq !== fillSeq) return;
@@ -5042,6 +5110,7 @@
       form.slot.innerHTML = slots.map((s) => `<option value="${s.time}">${s.time}${form.staff.value ? '' : ' · ' + esc(s.staffIds.map(staffName).join(', '))}</option>`).join('') + '<option value="outro">Outro horário (encaixe)…</option>';
       const mudou = poeHora(form, slots, form._quer);
       hint.textContent = !ids.length ? many ? NO_ONE : 'Ninguém está marcado para fazer esse serviço (Ajustes › Serviços).' : slots.length ? `${mudou}${slots.length} horário${slots.length > 1 ? 's' : ''} livre${slots.length > 1 ? 's' : ''}.` : 'Sem horário livre neste dia. Use "encaixe" se quiser marcar assim mesmo.';
+      form._horas?.(!!mudou);
       $('#toWait', form).hidden = !!slots.length || !ids.length || !!pre.waitId;
       $('#vagas', form).hidden = !ids.length;
       if (!slots.length && ids.length) vagas.mostra().catch(fatal); else vagas.esconde(); // dia lotado: já mostra
@@ -5052,13 +5121,14 @@
     form._quer = pre.time || '';
     const chosen = bindSvcPick(form, act, () => fill().catch(fatal));
     form.staff.onchange = fill; form.date.onchange = fill;
-    form.slot.onchange = () => { if (form.slot.value) form._quer = form.slot.value; mostraEncaixe(form); };
+    form.slot.onchange = () => { if (form.slot.value) form._quer = form.slot.value; mostraEncaixe(form); form._horas?.(); };
     $('.other-time', form).oninput = () => { form._quer = 'outro'; };
     form.repeat.onchange = () => { $('.rep-times', form).hidden = form.repeat.value === '0'; askTell(); };
     $('#toWait', form).onclick = () => openWaitAdd({
       service_id: form.service.value, staff_id: form.staff.value || null, day: form.date.value, note: chosen().ids.length > 1 ? `Junto com: ${chosen().ids.slice(1).map(svcName).join(' + ')}` : '',
       name: form.elements.name.value.trim(), phone: foneDe(form.elements.phone.value) || form.elements.phone.value.replace(/\D/g, ''),
     });
+    bindMarcar(form);
     fill().catch(fatal);
   }
 

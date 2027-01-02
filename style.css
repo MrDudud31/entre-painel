@@ -2332,3 +2332,20 @@ html.v2 .paper .row.booking.st-block .time small { opacity: 1; }
 .gu-chat .out { align-self: flex-start; background: #fff; border-radius: 16px 16px 16px 4px; }
 .gu-chat .vazio { margin: auto; color: #5E6E67; }
 .gu-chat mark { background: #D9EEE2; color: #0F4A33; font-weight: 700; border-radius: 5px; padding: 0 3px; }
+
+/* Marcar horário (02/01/2027): cliente primeiro, horas em botões e "Mais opções" */
+#horas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; min-height: 46px; align-items: center; margin: 4px 0 6px; }
+#horas .btn { min-height: 46px; padding: 0 4px; margin: 0; width: 100%; }
+#horas .hint { grid-column: 1 / -1; margin: 0; }
+#horas.espera .btn { opacity: .5; }
+.sheet-form:not(.mostra-vagas) #horas ~ #vagas { display: none; }
+.ja-veio { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 9px 14px; margin: 8px 0; border: 0; border-radius: 14px; background: var(--ok-soft); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.ja-veio span { min-width: 0; } .ja-veio b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ja-veio small { display: block; color: var(--muted); } .ja-veio i { font-style: normal; font-weight: 700; color: var(--ok); }
+.mais-op { border-top: 1px solid var(--line); margin-top: 12px; }
+.mais-op summary { display: flex; justify-content: space-between; align-items: center; min-height: 56px; cursor: pointer; list-style: none; }
+.mais-op summary::-webkit-details-marker { display: none; }
+.mais-op summary::after { content: '›'; font-size: 24px; color: var(--muted); transition: transform .2s; }
+.mais-op[open] summary::after { transform: rotate(90deg); }
+.mais-op summary small { display: block; color: var(--muted); font-weight: 400; }
+@media (prefers-reduced-motion: reduce) { .mais-op summary::after { transition: none; } }
