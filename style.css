@@ -2349,3 +2349,42 @@ html.v2 .paper .row.booking.st-block .time small { opacity: 1; }
 .mais-op[open] summary::after { transform: rotate(90deg); }
 .mais-op summary small { display: block; color: var(--muted); font-weight: 400; }
 @media (prefers-reduced-motion: reduce) { .mais-op summary::after { transition: none; } }
+
+/* Ficha do horário (02/01/2027): o que importa em cima, um botão principal e o resto em "Mais opções" */
+.fh-q { margin: 2px 0 0; font-size: 21px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; }
+.fh-s { margin: 5px 0 0; overflow-wrap: anywhere; } .fh-s a { display: inline-block; padding: 6px 0; margin: -6px 0; color: var(--brand); text-decoration: none; }
+.fh-c { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; }
+.fh-d { margin: 14px 0 0; } .fh-d:empty { display: none; }
+.fh-f { display: flex; justify-content: space-between; gap: 12px; margin: 14px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--warn-soft); color: var(--warn); font-weight: 700; }
+.fh-b { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 18px 0 0; }
+.fh-b .btn { width: 100%; margin: 0; padding-inline: 6px; } .fh-b .largo { grid-column: 1 / -1; }
+.fh-b + .mais-op { margin-top: 14px; }
+.fh-l { display: block; width: 100%; min-height: 50px; padding: 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.fh-l.danger { color: var(--bad); } .fh-l:disabled { opacity: .5; }
+.mais-op .log { margin: 0; } .mais-op .log summary { min-height: 50px; padding: 0; color: var(--ink); }
+.mais-op .log:not([open]) summary::after { transform: none; }
+
+/* Falta avisar, no Início (02/01/2027) */
+.falta-av .com-row > span { flex: 1; }
+
+/* Caixinha (02/01/2027): tudo de caixinha.js */
+.cx-h { margin: 6px 0 2px; color: var(--muted); font-size: 14px; } .cx-h:not(:first-child) { margin-top: 20px; }
+.sheet-body .more-row { padding-inline: 0; } .cx-ic { width: 38px; height: 38px; border-radius: 11px; background: var(--ic); } .cx-ic svg { width: 21px; height: 21px; stroke: #fff; stroke-width: 2; }
+.cx-sw { margin-top: 18px; } .center { text-align: center; }
+.cx-min { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; } .cx-min .btn { padding-inline: 2px; white-space: nowrap; }
+.cx-cr { display: flex; align-items: center; gap: 8px; padding: 12px 14px; margin: 0 0 8px; border-radius: 16px; background: var(--ok-soft); } .cx-cr .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cx-cr b { display: block; font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; } .cx-cr small { color: var(--muted); } .cx-cr .btn { flex: none; background: var(--solid); } .cx-cr.fim { background: var(--copper); } .cx-cr.fim b, .cx-cr.fim small { color: var(--copper-ink); }
+#cronoPill { position: fixed; left: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 20; max-width: calc(50vw - 20px); min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--ink); color: var(--bg); font: inherit; font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+#cronoPill.fim { background: var(--copper); color: var(--copper-ink); }
+#arte { display: block; width: min(56vw, 230px); height: auto; margin: 14px auto 6px; border-radius: 18px; } #arte[hidden] { display: none; }
+.cx-mes { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; } .cx-mes .btn { width: 48px; padding: 0; font-size: 22px; }
+.cx-num { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 14px; } .cx-num > div { min-width: 0; padding: 12px 14px; border-radius: 16px; background: var(--chip-muted); } .cx-num dt, .cx-num small { color: var(--muted); font-size: 14px; } .cx-num dd { margin: 2px 0; font-size: 22px; font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
+.cx-gr { margin: 0 0 14px; } .cx-gr b { font-size: 32px; font-weight: 800; letter-spacing: -.02em; }
+.cx-hr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; margin: 0 0 14px; } .cx-hr b, .cx-hr small { display: block; overflow-wrap: anywhere; } .cx-hr small { color: var(--muted); } .cx-hr i { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--brand); }
+.cx-rol { position: relative; width: min(74vw, 280px); margin: 18px auto 8px; } .cx-rol canvas { display: block; width: 100%; height: auto; } .cx-rol i { position: absolute; z-index: 1; top: -10px; left: 50%; margin-left: -12px; border: 12px solid transparent; border-top: 20px solid var(--ink); border-bottom: 0; }
+.cx-res { min-height: 34px; margin: 8px 0; text-align: center; font-size: 24px; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; } #jgRes { font-size: 18px; }
+.cx-bis { text-align: center; } .cx-bis svg { width: 220px; max-width: 80%; overflow: visible; } .cx-bis g { transition: transform .45s cubic-bezier(.2, .8, .2, 1); transform-origin: 110px 90px; } .cx-bis.aberto .e { transform: translateX(-16px) rotate(-14deg); } .cx-bis.aberto .d { transform: translateX(16px) rotate(14deg); } .cx-bis p { min-height: 62px; margin: 10px 0 14px; font-size: 20px; font-weight: 700; line-height: 1.35; }
+.cx-pl { display: flex; justify-content: space-between; color: var(--muted); } .cx-pl b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.cx-jg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; touch-action: manipulation; } .cx-jg button { min-height: 62px; border: 0; border-radius: 16px; background: var(--chip-muted); color: var(--muted); font: inherit; font-weight: 700; } .cx-jg .jg-ok { background: var(--go); color: var(--go-ink); } .cx-jg .jg-no { background: var(--bad); color: var(--solid); }
+#confete { position: fixed; inset: 0; z-index: 90; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .cx-bis g { transition: none; } }

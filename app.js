@@ -896,7 +896,7 @@
     S.biz = meuNegocio();
     store.set('equipe', isOwner() ? '' : '1');
     applyStyle(S.biz.theme);
-    await loadBizData();
+    await loadBizData(); voltaCronos();
     S.day = today();
     show('main');
     renderTop();
@@ -2847,7 +2847,7 @@
     }
     if (status === 'confirmed') chime();
     const okMsg = status === 'confirmed' ? 'Confirmado' : proximos ? `Cancelados ${proximos + 1}` : 'Cancelado';
-    if (data?.avisada) return void toast(`${okMsg} e a pessoa foi avisada no WhatsApp ✅`, 'ok');
+    if (data?.avisada) { jaAvisei(id); return void toast(`${okMsg} e a pessoa foi avisada no WhatsApp ✅`, 'ok'); }
     if (b?.clients?.phone && new Date(b.starts_at) > new Date()) return (depois) => tellByHand(b, status, depois, data?.aviso, proximos); // quem chamou abre depois de fechar a janela dele
     toast(/^A internet caiu/.test(data?.aviso) ? `${okMsg}. ${data.aviso}` : `${okMsg}. A pessoa NÃO foi avisada pelo WhatsApp${data?.aviso ? ': ' + data.aviso : '.'}`, 'warn');
   }
@@ -2859,15 +2859,32 @@
       : status !== 'cancelled' ? `${hi(nome)} ${Seu} está confirmado: ${quando}. Se precisar remarcar, é só responder aqui. Até lá!`
       : `${hi(nome)} Não vai dar para manter o ${whose(b)}: ${quando}${prox ? `, nem ${osProx(prox)}` : ''}. Quer escolher outro?${linkOn() ? `\nDá para marcar por aqui: ${bookingUrl(S.biz.booking_slug)}` : ''}`;
   }
+  // 02/01: quem ainda não sabe fica anotado neste aparelho, e o Início lembra. Antes, fechar o app com a janela "Falta avisar" aberta (ou antes dela) deixava o cliente sem saber, e ninguém lembrava.
+  const devendo = () => { try { const l = JSON.parse(store.get('faltaAvisar.' + S.biz.id) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+  const poeDevendo = (l) => store.set('faltaAvisar.' + S.biz.id, JSON.stringify(l.slice(-30)));
+  const deveAviso = (b, st, prox = 0) => poeDevendo([...devendo().filter((x) => x.id !== b.id), { id: b.id, st, prox, ...(b.trocou ? { trocou: true } : {}) }]);
+  const jaAvisei = (id) => { const l = devendo(); if (l.some((x) => x.id === id)) poeDevendo(l.filter((x) => x.id !== id)); };
+  /** Quem ainda falta avisar: [{ b, st, prox }]. Passou da hora, foi apagado ou mudou de situação: sai da lista. */
+  async function faltaAvisar() {
+    const l = devendo(); if (!l.length) return [];
+    const { data, error } = await sb.from('bookings').select(BOOK_SEL).eq('business_id', S.biz.id).in('id', l.map((x) => x.id)); if (error || !data) return [];
+    const vale = l.map((x) => ({ x, b: data.find((b) => b.id === x.id) })).filter(({ x, b }) => b && b.clients?.phone && new Date(b.starts_at) > new Date() && b.status === (x.st === 'cancelled' ? 'cancelled' : 'confirmed'));
+    if (vale.length !== l.length) poeDevendo(vale.map(({ x }) => x));
+    return vale.map(({ x, b }) => ({ b: { ...b, trocou: !!x.trocou }, st: x.st, prox: x.prox || 0 }));
+  }
+  const FALTA_TXT = { mudou: 'O horário mudou', pessoa: 'Mudou quem atende', marcado: 'Horário marcado', confirmed: 'Pedido confirmado', cancelled: 'Horário cancelado' };
+  const faltaCard = (l) => (!l.length ? '' : `<section class="card falta-av"><b class="sb-title">${l.length === 1 ? 'Falta avisar 1 pessoa' : `Falta avisar ${l.length} pessoas`}</b>
+    ${l.slice(0, 5).map(({ b, st }) => `<div class="com-row"><span><b>${esc(toWhom(b) || 'Cliente')}</b><small>${FALTA_TXT[st] || 'Horário'}: ${esc(whenLabel(b.starts_at))}</small><button type="button" class="link-btn" data-ja-avisei="${b.id}">Já avisei</button></span><button type="button" class="btn small primary" data-falta="${b.id}">Avisar</button></div>`).join('')}</section>`);
+
   /** A secretária não conseguiu avisar (a pessoa não escreveu nas últimas 24 h, ou falta conectar o WhatsApp): o dono avisa com um toque.
    *  `depois` roda quando esta janela fecha (é a mesma da lista de espera: uma de cada vez). */
   function tellByHand(b, status, depois, aviso = '', prox = 0) {
     const outro = aviso && !/24 h|não está conectado/.test(aviso); // conexão vencida, número sem WhatsApp…: mostra o motivo de verdade
-    const nome = toWhom(b), msg = handMsg(b, status, prox);
+    const nome = toWhom(b), msg = handMsg(b, status, prox); deveAviso(b, status, prox);
     const form = sheet(`${{ confirmed: 'Confirmado', mudou: 'Horário mudado', pessoa: 'Mudou quem atende', marcado: 'Marcado' }[status] || 'Cancelado'}. Falta avisar`, `<p><b>${esc(firstName(nome) || 'A pessoa')}</b> ${/^A internet caiu/.test(aviso) ? 'pode não saber ainda' : 'ainda não sabe'}. ${outro ? esc(aviso) : waState() === 'connected' ? 'O WhatsApp só deixa a secretária escrever para quem mandou mensagem nas últimas 24 horas.' : 'O WhatsApp do negócio não está conectado, então a secretária não consegue avisar.'}</p>
       <a class="btn primary block" id="tellWa" target="_blank" rel="noopener" href="${waLink(b.clients.phone, msg)}">Avisar pelo meu WhatsApp</a>
       <p class="hint">Abre o seu WhatsApp com a mensagem já escrita.</p>`);
-    $('#tellWa', form).addEventListener('click', () => setTimeout(closeSheet, 300));
+    $('#tellWa', form).addEventListener('click', () => { jaAvisei(b.id); setTimeout(closeSheet, 300); });
     const d = $('#sheet'), fechou = () => { if (d.open) return; d.removeEventListener('close', fechou); depois(); }; // o "fechou" da janela anterior pode chegar atrasado
     d.addEventListener('close', fechou);
   }
@@ -2875,6 +2892,7 @@
   /** Avisa a pessoa de um horário que o dono marcou ('marcado') ou mudou ('mudou'). Se a secretária não conseguir, oferece o WhatsApp do dono. lida = promessa de uma janela aberta: o aviso sai na hora, e só o resultado espera ela fechar. */
   async function tellClient(b, kind, depois = () => {}, proximos = 0, lida = null) {
     const { data, error } = await sb.functions.invoke('enviar', { body: { agendamento_id: b.id, avisar: kind, ...(b.trocou && kind === 'mudou' ? { trocou: true } : {}), ...(proximos ? { proximos } : {}) } });
+    if (data?.avisada) jaAvisei(b.id); else if (b.clients?.phone) deveAviso(b, kind, proximos); // antes de esperar: se o app fechar agora, o Início lembra
     await lida; // o pedido já saiu; o resultado espera a janela que o dono está lendo
     if (data?.avisada) { toast('A pessoa foi avisada no WhatsApp ✅', 'ok'); return depois(); }
     if (b.clients?.phone) return tellByHand(b, kind, depois, error ? 'Não consegui avisar agora.' : data?.aviso, proximos);
@@ -3087,24 +3105,19 @@
     const past = new Date(b.starts_at) < new Date();
     const phone = b.clients?.phone;
     const [lab, cls] = STATUS[b.status];
-    const rows = [
-      b.status !== 'block' && ['Cliente', esc(bookingName(b))],
+    // 02/01: em cima, só o que o dono procura (quando, serviço, com quem, valor). O resto só aparece quando existe.
+    const block = b.status === 'block', horas = block && blockHours(b) ? esc(blockHours(b).join(' ').toLowerCase()) : `${p.time} às ${e.time}`, dia = relDay(p.date), svc = b.service_id ? bkSvc(b) : '', com = staffName(b.staff_id) || (block ? 'Todos' : '');
+    const linha = [[svc, com].filter(Boolean).map(esc).join(' com '), !block && esc(brl(b.price_cents)), !block && b.buffer_min ? `<span class="muted">+ ${b.buffer_min} min de intervalo</span>` : ''].filter(Boolean).join(' · ');
+    const chip = b.status === 'pending' ? ['Pedido, falta confirmar', 'warn'] : b.status === 'confirmed' && new Date(b.ends_at) < new Date() ? ['Já passou da hora', 'warn'] : [lab, cls];
+    const deve = b.status === 'done' && unpaid(b), rows = [
       b.for_other && b.clients?.name && ['Quem marcou', esc(b.clients.name)],
-      phone && ['WhatsApp', `<a href="${waLink(phone)}" target="_blank" rel="noopener">${esc(phoneText(phone))}</a>`],
-      b.service_id && ['Serviço', esc(bkSvc(b))],
-      ['Profissional', esc(staffName(b.staff_id) || (b.status === 'block' ? 'Todos' : '—'))],
-      ['Quando', `${esc(WD[weekdayOf(p.date)])}, ${p.date.slice(8, 10)}/${p.date.slice(5, 7)} · ${b.status === 'block' && blockHours(b) ? esc(blockHours(b).join(' ').toLowerCase()) : `${p.time}–${e.time}`}${b.buffer_min ? ` <span class="muted small">+ ${b.buffer_min} min de intervalo</span>` : ''}`],
-      b.status !== 'block' && ['Valor', esc(brl(b.price_cents))],
-      b.status !== 'block' && b.status !== 'cancelled' && ['Pagamento', b.package_id ? '<span class="paid">descontado do pacote</span>' : b.paid_at
-        ? `<span class="paid">${esc(money(b.paid_cents))} · ${esc(payHow(b))}</span>${b.part1_at ? `<br><small class="muted">${esc(money(b.part1_cents))} em ${esc(dayLabel(partsOf(b.part1_at).date))} e ${esc(money(b.paid_cents - b.part1_cents))} em ${esc(dayLabel(partsOf(b.paid_at).date))}</small>` : ''}`
-        : '<span class="muted">ainda não recebido</span>'],
+      !block && b.status !== 'cancelled' && (b.package_id || b.paid_at) && ['Pagamento', b.package_id ? '<span class="paid">descontado do pacote</span>'
+        : `<span class="paid">${esc(money(b.paid_cents))} · ${esc(payHow(b))}</span>${b.part1_at ? `<br><small class="muted">${esc(money(b.part1_cents))} em ${esc(dayLabel(partsOf(b.part1_at).date))} e ${esc(money(b.paid_cents - b.part1_cents))} em ${esc(dayLabel(partsOf(b.paid_at).date))}</small>` : ''}`],
       b.deposit_cents && b.status !== 'cancelled' && !(b.paid_at && b.paid_cents > b.deposit_cents) && ['Sinal', b.paid_at ? `${esc(money(b.deposit_cents))} · recebido` : `${esc(money(b.deposit_cents))} pedido · <span class="muted">${b.status === 'pending' ? esc(depositState(b)) : 'ainda não registrado'}</span>`],
-      ['Situação', `<span class="chip ${cls}">${lab}</span>${b.presence_at && b.status !== 'block' ? ' <span class="chip ok">disse que vem</span>' : ''}`],
-      b.note && ['Observação', esc(b.note)],
-      ['Marcado', ORIGIN[b.created_by] || 'Pelo app'],
+      b.note && !block && ['Observação', esc(b.note)],
     ].filter(Boolean);
     const risk = noShowRisk(b);
-    if (risk) rows.splice(rows.length - 1, 0, ['Risco de falta', `<span class="risk r-${risk.level === 'alto' ? 'alto' : 'medio'}">${risk.level}</span> <small class="muted">${esc(risk.why.join('; '))}</small>`]);
+    if (risk) rows.push(['Risco de falta', `<span class="risk r-${risk.level === 'alto' ? 'alto' : 'medio'}">${risk.level}</span> <small class="muted">${esc(risk.why.join('; '))}</small>`]);
     const acts = [];
     const future = !past && ['pending', 'confirmed'].includes(b.status);
     if (b.status === 'pending' && owesDeposit(b)) acts.push(['sinalok', 'O sinal caiu: confirmar e avisar', 'primary']);
@@ -3127,9 +3140,23 @@
     if (b.status === 'cancelled') acts.push(['reopen', 'Voltar este horário', 'primary']);
     if (b.status === 'block') acts.push(['unblock', 'Remover bloqueio', 'danger']);
     if (b.client_id) acts.push(['conversa', 'Abrir conversa', 'ghost']);
-    const form = sheet(b.status === 'block' ? 'Bloqueio' : 'Agendamento', `<dl class="details">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
-      <div class="stack">${acts.map(([a, t, c]) => `<button type="button" class="btn block ${c}" data-act="${a}">${t}</button>`).join('')}</div>
-      ${b.status === 'block' ? '' : '<details class="log"><summary>Quem mexeu neste horário</summary><div><p class="muted small">Carregando…</p></div></details>'}`);
+    // Um botão principal por momento, dois ao lado, e o resto em "Mais opções" (02/01). Nenhuma ação some: só muda de lugar.
+    const principal = acts.find(([, , c]) => c === 'primary') || acts.find(([x]) => x === 'move') || null;
+    const quer = { pending: ['move', 'cancelled', 'edit'], confirmed: past ? ['noshow', 'conversa', 'edit'] : principal?.[0] === 'move' ? ['conversa', 'cancelled', 'edit'] : ['move', 'cancelled', 'edit'], done: unpaid(b) ? ['edit', 'conversa'] : ['pay', 'receipt', 'conversa', 'edit'], noshow: ['confirmed-back', 'conversa'], cancelled: ['conversa'], block: ['unblock'] }[b.status] || [];
+    const lado = quer.map((x) => acts.find((y) => y[0] === x && y !== principal)).filter(Boolean).slice(0, 2), resto = acts.filter((x) => x !== principal && !lado.includes(x));
+    const CURTO = { move: 'Mudar horário', edit: 'Mudar valor', receipt: 'Mandar recibo' }, TEMA = { confirmed: 'confirmar sem o sinal', move: 'mudar horário', edit: 'serviço e valor', deposit: 'sinal', remind: 'lembrete', cancelled: 'cancelar', resto: 'receber o resto', pay: 'pagamento', receipt: 'recibo', unpack: 'pacote', 'confirmed-back': 'desfazer', conversa: 'conversa' };
+    const temas = [...new Set(resto.map(([x]) => (x === 'pay' && !b.paid_at && !past ? 'sinal' : TEMA[x])).filter(Boolean))], resumo = temas.length ? temas.slice(0, 3).join(', ') + (temas.length > 3 ? '…' : '') : 'quem mexeu neste horário', bota = ([x, t, c], cl) => `<button type="button" class="${cl} ${c === 'danger' ? 'danger' : ''}" data-act="${x}">${t}</button>`;
+    const form = sheet(block ? 'Bloqueio' : bookingName(b), `<p class="fh-q">${esc(dia[0].toUpperCase() + dia.slice(1))}, ${horas}</p>
+      ${linha ? `<p class="fh-s">${linha}</p>` : ''}${block && b.note ? `<p class="fh-s">${esc(b.note)}</p>` : ''}
+      ${phone ? `<p class="fh-s"><a href="${waLink(phone)}" target="_blank" rel="noopener" aria-label="Abrir ${esc(phoneText(phone))} no WhatsApp">${esc(phoneText(phone))}</a></p>` : ''}
+      ${block ? '' : `<div class="fh-c"><span class="chip ${chip[1]}">${chip[0]}</span>${b.presence_at ? '<span class="chip ok">disse que vem</span>' : ''}</div>`}
+      <dl class="details fh-d">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+      ${deve ? `<p class="fh-f">${soSinal(b) ? 'Falta o resto' : 'Falta receber'}<b>${esc(brl(b.price_cents == null ? null : b.price_cents - (b.paid_cents || 0)))}</b></p>` : ''}
+      <div class="fh-b">${principal ? bota(principal, 'btn primary largo') : ''}${lado.map((x) => bota([x[0], CURTO[x[0]] || x[1], x[2]], `btn${lado.length === 1 ? ' largo' : ''}`)).join('')}</div>
+      ${block ? '' : `<details class="mais-op"><summary><span><b>Mais opções</b><small>${resumo[0].toUpperCase() + resumo.slice(1)}</small></span></summary>
+        ${resto.map((x) => bota(x, 'fh-l')).join('')}
+        <details class="log"><summary>Quem mexeu neste horário</summary><div><p class="muted small">Carregando…</p></div></details>
+        <p class="hint">${{ assistant: 'Marcado pela secretária, no WhatsApp.', link: 'Marcado pelo link de agendamento.' }[b.created_by] || 'Marcado pelo app.'}</p></details>`}`);
     $('.log', form)?.addEventListener('toggle', (e) => { if (e.target.open) drawLog($('.log div', form), b).catch(fatal); }, { once: true });
     let falhou = false; const fixo = future ? fixedNext(b).catch((e) => { console.warn('horário fixo', e); falhou = true; return []; }) : Promise.resolve([]);
     const proximos = async () => { const l = await fixo; return falhou ? fixedNext(b) : l; }; // a leitura falhou ao abrir: lê de novo antes de agir. "Cancelar" mexia só neste, e os próximos 8 ficavam na agenda (24/12)
@@ -3137,7 +3164,7 @@
     // Tem pacote que serve? O botão entra quando a resposta chega.
     if (['pending', 'confirmed', 'done', 'noshow'].includes(b.status)) usablePackage(b).then((pk) => {
       if (!pk || !form.isConnected) return;
-      $('.stack', form).insertAdjacentHTML('afterbegin', `<button type="button" class="btn block" id="usePack">Descontar do pacote (${esc(leftTxt(pk.left))}${pk.expires_on && pk.expires_on < today() ? `, venceu em ${esc(dmy(pk.expires_on))}` : ''})</button>`);
+      $('.fh-b', form).insertAdjacentHTML('afterbegin', `<button type="button" class="btn largo" id="usePack">Descontar do pacote (${esc(leftTxt(pk.left))}${pk.expires_on && pk.expires_on < today() ? `, venceu em ${esc(dmy(pk.expires_on))}` : ''})</button>`);
       $('#usePack', form).onclick = (e) => busy(e.currentTarget, async () => { await setPackage(b, pk); toast(`Descontado do pacote. ${leftTxt(pk.left - 1, true)}.`, 'ok'); pronto(null, 'pack'); });
     }).catch((e) => console.warn('pacote', e)); // aqui é só o atalho; em "Atendimento feito" a falha aparece
     const pronto = (falta, a) => {
@@ -3180,6 +3207,7 @@
           if (st === 'cancelled' && !confirm('Cancelar este horário?')) return;
           if (st !== 'cancelled') must(await sb.from('bookings').update({ status: st }).eq('id', b.id));
           else if (!must(await mudaHorario(b, { status: st })).length) throw new Error('Esse horário acabou de ser alterado. Feche e abra de novo.'); // mudaram enquanto a ficha estava aberta: o que ia cair era o horário novo (24/12)
+          if (st === 'done') festa(b).catch((e) => console.warn('confete', e));
           // Atendimento feito e ainda não pago: já pergunta quanto recebeu (dá para pular)
           if (st === 'done' && !b.package_id && (!b.paid_at || soSinal(b))) {
             const pk = await usablePackage(b);
@@ -4012,6 +4040,8 @@
       }
       if (dono && !on && waState() === 'connected' && billState().ok) html += `<div class="banner warn">A secretária está <b>desligada</b>: ninguém está respondendo automaticamente. Toque em "Secretária desligada", lá em cima, para ligar.</div>`;
 
+      const FA = await faltaAvisar().catch((e) => { console.warn('falta avisar', e); return []; }); S.falta = FA;
+      html += faltaCard(FA);
       // Uma coisa de cada vez: pedidos e conversas que precisam da pessoa, um cartão por vez.
       // "Depois" esconde só até sair do app (fica guardado na memória desta tela, não no banco).
       S.homeSkip ||= new Set();
@@ -4044,7 +4074,7 @@
       } else if (!guia) {
         html += `<section class="card done-card">${ART.done}<span class="grow"><b>Tudo em dia</b>
           <small>${skipped ? `${skipped} ${skipped === 1 ? 'ficou' : 'ficaram'} para depois.` : 'Nada esperando você agora.'}</small>
-          ${skipped ? '<button type="button" class="link-btn" data-unskip>Ver de novo</button>' : ''}</span></section>`;
+          ${skipped ? '<button type="button" class="link-btn" data-unskip>Ver de novo</button>' : '<button type="button" class="link-btn" data-caixinha>Abrir a Caixinha</button>'}</span></section>`;
       }
 
       // Quadrados coloridos: hoje, dinheiro, mensagens prontas e o que a secretária fez.
@@ -4075,6 +4105,9 @@
     v.innerHTML = html;
     $('#newsGo', v)?.addEventListener('click', () => openNews().catch(fatal));
     $('#newsNo', v)?.addEventListener('click', () => { store.set('novidades', NEWS.id); $('.news-card', v)?.remove(); });
+    $('[data-caixinha]', v)?.addEventListener('click', () => openBox().catch(fatal));
+    $$('[data-falta]', v).forEach((el) => { el.onclick = () => { const x = (S.falta || []).find((y) => y.b.id === el.dataset.falta); if (x) tellByHand(x.b, x.st, () => { if (S.tab === 'inicio') go('inicio', { quiet: true, keepScroll: true }); }, '', x.prox); }; });
+    $$('[data-ja-avisei]', v).forEach((el) => { el.onclick = () => { jaAvisei(el.dataset.jaAvisei); go('inicio', { quiet: true, keepScroll: true }); }; });
     $('#toMine', v)?.addEventListener('click', (e) => { const b = e.currentTarget; b.disabled = true; openMine(ym).catch(fatal).finally(() => { b.disabled = false; }); });
     bindBookingRows(v);
     $$('[data-goto]', v).forEach((b) => { b.onclick = () => go('ajustes', { open: b.dataset.goto }); });
@@ -6528,12 +6561,13 @@
       <section class="card"><h3>Minha conta</h3><p class="muted">Entrou como ${esc(S.session.user.email)}</p>
         <label>Aparência<select id="teamMode">${[['auto', 'Igual ao celular'], ['light', 'Claro'], ['dark', 'Escuro']].map(([k, t]) => `<option value="${k}" ${modo === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <div class="stack"><button type="button" class="btn ghost block" id="teamHelp">Ajuda</button>
+        <button type="button" class="btn ghost block" id="teamBox">Caixinha</button>
         <button type="button" class="btn ghost block" id="changePass">Trocar minha senha</button>
         <button type="button" class="btn ghost block" id="logout">Sair</button></div></section>
       ${eu && S.biz.plan === 'max' ? '<section class="card"><h3>Avisos neste celular</h3><p class="hint">Chega uma notificação quando marcam, mudam ou cancelam um horário com você.</p><div id="pushBox" class="push-box"></div></section>' : ''}
       ${eu && linkOn() ? `<section class="card">${staffLinkHtml(eu, 'Meu link')}</section>` : ''}
       <p class="muted small center">Serviços, horários e preços são mudados por quem criou a conta.</p></div>`;
-    $('#teamHelp').onclick = () => openHelp().catch(fatal);
+    $('#teamHelp').onclick = () => openHelp().catch(fatal); $('#teamBox').onclick = () => openBox().catch(fatal);
     bindAccount(); bindBizSel(); if (eu) bindStaffLink($('#view'), eu); drawPushBox($('#pushBox')).catch(fatal);
     $('#teamMode').onchange = (e) => { store.set('mode', e.target.value); applyMode(); };
   }
@@ -6580,6 +6614,32 @@
   /** Partes que quase ninguém abre todo dia ficam em arquivos à parte (qr.js, ajuda.js) e só carregam quando pedidas. */
   const extras = {};
   const loadExtra = (f) => (extras[f] ||= new Promise((ok, fail) => { const s = document.createElement('script'); s.src = new URL(`${f}?v=${APP_V || '1'}`, APP_BASE).href; s.onload = ok; s.onerror = () => { delete extras[f]; s.remove(); fail(new Error('Sem internet. Tente de novo.')); }; document.head.append(s); }));
+
+  // ---------- Caixinha (02/01): cronômetro, arte para o Story, números do mês e brincadeiras. Tudo em caixinha.js; não grava no banco.
+  /** O que a pessoa atendeu no mês; da equipe, só o dela. */
+  async function atendidos(ym) {
+    const l = await allRows(() => sb.from('bookings').select('id, starts_at, ends_at, status, price_cents, paid_cents, paid_at, deposit_cents, package_id, part1_at, staff_id, client_id, client_name, service_id, service_label').eq('business_id', S.biz.id).in('status', ['done', 'confirmed'])
+      .gte('starts_at', dayStartIso(ym + '-01')).lt('starts_at', dayStartIso(ymAdd(ym, 1) + '-01')).order('id'));
+    return soDe(must(l), S.eu?.staff_id).filter((b) => attended(b));
+  }
+  const caixaApi = () => ({ S, WD, $, $$, esc, sheet, toast, fatal, store, money, today, relDay, partsOf, ymOf, ymAdd, monthName, isOwner, linkOn, bkSvc, charged, firstName, nextFree, staffForAll, durMap, chime, atendidos });
+  async function openBox() { await loadExtra('caixinha.js'); window.entreCaixinha.abre(caixaApi()); }
+  /** O último cliente de hoje foi atendido: confete. Só a partir de 3 no dia, e dá para desligar na Caixinha. */
+  async function festa(b) {
+    const t = today(); if (store.get('festa') === '0' || partsOf(b.starts_at).date !== t) return;
+    const { data } = await sb.from('bookings').select('id, status, staff_id').eq('business_id', S.biz.id).in('status', ['pending', 'confirmed', 'done']).gte('starts_at', dayStartIso(t)).lt('starts_at', dayStartIso(addDays(t, 1)));
+    const l = soDe(data || [], S.eu?.staff_id); if (l.length < 3 || l.some((x) => x.status !== 'done')) return;
+    await loadExtra('caixinha.js'); window.entreCaixinha.festa();
+  }
+  // Cronômetro ligado antes de fechar o app: volta a contar sozinho.
+  const voltaCronos = () => { try { if (JSON.parse(store.get('cronos') || '[]').length) loadExtra('caixinha.js').then(() => window.entreCaixinha.relogios(caixaApi())).catch(() => { /* sem internet: volta na próxima */ }); } catch { /* guardado estragado */ } };
+  // Segredo: sete toques seguidos no logo, em Ajustes.
+  let toquesLogo = 0, toqueLogoEm = 0;
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest?.('.hero-biz .hero-av')) return;
+    const n = Date.now(); toquesLogo = n - toqueLogoEm < 900 ? toquesLogo + 1 : 1; toqueLogoEm = n;
+    if (toquesLogo === 7) { toquesLogo = 0; loadExtra('caixinha.js').then(() => window.entreCaixinha.tesouras()).catch(() => { /* só enfeite */ }); }
+  });
 
   // ---------- Ajuda e novidades (25/12). Os textos estão em ajuda.js.
   const NEWS = { id: '2026-12', antes: '2026-12-25', ate: '2027-02-10' }; // só para quem já usava o Entre antes das novidades
@@ -6697,6 +6757,7 @@
       ]],
       ['App', [
         ['ajuda', 'Ajuda', 'Como fazer cada coisa', false, '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1.9-1.1 1.8M12 17h.01"/>'],
+        ['caixinha', 'Caixinha', 'Cronômetro, arte para o Story e um joguinho', false, '<path d="M4 8.5h16V20H4z"/><path d="M2.5 5h19v3.5h-19zM12 5v15"/><path d="M12 5C10 1.5 6 2 7.5 5M12 5c2-3.5 6-3 4.5 0"/>'],
         ['avisos', 'Avisos', avisosResumo(b), false, '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'],
         ['aparencia', 'Aparência', 'Claro ou escuro, som, logo e capa', false, '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.9 1.4-1.9-.5-1.2.3-2.6 1.6-2.6H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>'],
         ['conta', 'Minha conta', 'Trocar senha e sair', false, '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.2-6 8-6s7 2 8 6"/>'],
@@ -6705,7 +6766,7 @@
     const TITLES = Object.fromEntries(MENU.flatMap(([, rows]) => rows.map(([k, t]) => [k, t])));
     const chev = '<svg class="go-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
     // Ícones em quadradinhos coloridos, como nos Ajustes do iPhone (vermelho quando falta algo).
-    const IC_COLOR = { servicos: '#1F7A57', produtos: '#C2417A', horarios: '#E8872F', equipe: '#2B5C8F', negocio: '#6A3F94', secretaria: '#12241F', whatsapp: '#25A366', link: '#2BB673', ajuda: '#2B5C8F', avisos: '#D9A21B', aparencia: '#C2417A', conta: '#7A8580' };
+    const IC_COLOR = { servicos: '#1F7A57', produtos: '#C2417A', horarios: '#E8872F', equipe: '#2B5C8F', negocio: '#6A3F94', secretaria: '#12241F', whatsapp: '#25A366', link: '#2BB673', ajuda: '#2B5C8F', caixinha: '#6A3F94', avisos: '#D9A21B', aparencia: '#C2417A', conta: '#7A8580' };
     const menuHtml = MENU.map(([g, rows]) => `<h3 class="sec-title small">${esc(g)}</h3><section class="card more-list">
       ${rows.map(([k, t, s, warn, ic]) => `<button type="button" class="more-row" data-set-open="${k}"><span class="more-ic${warn ? ' warn' : ''}" style="--ic:${warn ? '#E5484D' : IC_COLOR[k] || '#1F7A57'}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span>
         <span class="grow"><b>${esc(t)}</b><small class="${warn ? 'warn-txt' : ''}">${esc(s)}</small></span>${chev}</button>`).join('')}</section>`).join('');
@@ -6870,7 +6931,7 @@
       if (k === 'equipe') drawAccess($('#acessos', v)).catch(fatal);
       window.scrollTo(0, 0);
     };
-    $$('[data-set-open]', v).forEach((btn) => { btn.onclick = () => (btn.dataset.setOpen === 'ajuda' ? openHelp().catch(fatal) : showPage(btn.dataset.setOpen)); });
+    $$('[data-set-open]', v).forEach((btn) => { btn.onclick = () => (btn.dataset.setOpen === 'ajuda' ? openHelp().catch(fatal) : btn.dataset.setOpen === 'caixinha' ? openBox().catch(fatal) : showPage(btn.dataset.setOpen)); });
     $('#setBack', v).onclick = () => go('ajustes');
     $('[data-bot]', v)?.addEventListener('click', () => $('#botPill').click());
     $('#tapToggle', v)?.addEventListener('change', (e) => { store.set('tap', e.target.checked ? 'on' : 'off'); if (e.target.checked) { tick(); buzz(8); } });

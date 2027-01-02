@@ -12,7 +12,7 @@ window.entreAjuda = {
   ],
   topicos: {
     marcar: { t: 'Marcar um horário', q: 'agendar novo cliente encaixe', b: ['Na Agenda, toque em “+ Marcar”.', 'Escolha o serviço, com quem e o horário. Para um horário que não aparece, escolha o encaixe.', 'Quem vem toda semana: use “Repetir”.'], abre: ['agenda'], eq: 1 },
-    mudar: { t: 'Mudar ou cancelar um horário', q: 'remarcar trocar desmarcar', b: ['Toque no horário, na Agenda.', 'Escolha “Mudar dia ou horário”, “Mudar serviço ou valor” ou “Cancelar e avisar”.'], abre: ['agenda'], eq: 1 },
+    mudar: { t: 'Mudar ou cancelar um horário', q: 'remarcar trocar desmarcar', b: ['Toque no horário, na Agenda.', 'Escolha “Mudar dia ou horário” ou “Cancelar e avisar”.', 'Para trocar o serviço ou o valor, toque em “Mais opções”.'], abre: ['agenda'], eq: 1 },
     voltar: { t: 'Voltar um horário cancelado', q: 'desfazer cancelamento errado', b: ['Na Agenda, abra o dia e toque em “Cancelados neste dia”.', 'Toque no horário e em “Voltar este horário”. Só volta se o lugar ainda estiver livre.'], abre: ['agenda'], eq: 1 },
     outra: { t: 'Marcar para o filho, a mãe ou outra pessoa', q: 'dois familia mesmo telefone crianca', b: ['Ao marcar, escreva o nome e o WhatsApp de quem pediu.', 'Marque “É para outra pessoa (filho, mãe…)” e escreva “Nome de quem vem”. As mensagens vão para quem pediu.'], abre: ['agenda'], eq: 1 },
     semana: { t: 'Ver a semana inteira ou uma pessoa só', q: 'agenda grade coluna filtro', b: ['Na Agenda, troque entre “Lista”, “Por pessoa” e “Semana”.', 'Toque no nome de quem atende para ver só a agenda dela.'], abre: ['agenda'], eq: 1 },
@@ -46,6 +46,7 @@ window.entreAjuda = {
     assumir: { t: 'Responder no lugar da secretária', q: 'silencio desligar robo ia parar', b: ['Abra a conversa e escreva: a secretária fica quieta ali por 12 horas.', 'Para ela nunca responder uma pessoa, toque em “Não responder esta pessoa”.'], abre: ['conversas'], eq: 1 },
     whatsapp: { t: 'Ligar o WhatsApp do negócio', q: 'conectar numero secretaria', b: ['Em Ajustes, toque em “WhatsApp do negócio”.'], abre: ['ajustes', { open: 'whatsapp' }] },
     equipe: { t: 'Dar acesso à equipe', q: 'login funcionario recepcao senha', b: ['Em Ajustes, “Quem atende”, toque em “+ Dar acesso a alguém”.', 'A pessoa entra com o próprio e-mail. Ela não vê caixa, gastos nem relatórios. No Pro, são 2 pessoas; no Max, a equipe toda.'], abre: ['ajustes', { open: 'equipe' }] },
+    caixinha: { t: 'Cronômetro, arte para o Story e mais', q: 'tinta tempo alarme timer imagem instagram vagas horarios livres brincadeira jogo roleta confete', b: ['Em Ajustes, toque em “Caixinha”.', 'O cronômetro toca só com o Entre aberto e a tela acesa.', 'Nada ali manda mensagem para cliente.'], abre: ['ajustes'] },
     avisos: { t: 'Receber aviso no celular', q: 'notificacao alerta sino', b: ['Em Ajustes, procure os avisos e toque em “Ligar neste celular”.', 'No iPhone, antes é preciso pôr o Entre na tela de início. Faz parte do Pro e do Max.'], abre: ['ajustes', { open: 'avisos' }], eq: 1 },
     dados: { t: 'Baixar ou apagar dados', q: 'lgpd exportar planilha cliente excluir', b: ['Seus dados: em Ajustes, “Minha conta”, toque em “Baixar clientes”.', 'Se uma pessoa pedir para apagar os dados dela: em Clientes, toque nela e em “Apagar os dados desta pessoa”.'], abre: ['ajustes', { open: 'conta' }] },
   },
